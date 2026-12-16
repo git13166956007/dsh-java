@@ -1,16 +1,16 @@
 import { useMemo, useRef, useState } from "react";
 import {
   AtSign,
+  ArrowUp,
   Bot,
-  Brain,
   Check,
-  ChevronsUpDown,
+  ChevronDown,
   Cpu,
   FileText,
   Library,
   LoaderCircle,
   Paperclip,
-  Send,
+  Plus,
   ShieldCheck,
   Slash,
   Wrench,
@@ -18,8 +18,11 @@ import {
 } from "lucide-react";
 import {
   PromptInput,
+  PromptInputActionMenu,
+  PromptInputActionMenuContent,
+  PromptInputActionMenuItem,
+  PromptInputActionMenuTrigger,
   PromptInputBody,
-  PromptInputButton,
   PromptInputCommand,
   PromptInputCommandEmpty,
   PromptInputCommandGroup,
@@ -37,6 +40,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -105,10 +112,9 @@ function ReasoningSelector({ value, onChange }: { value: string; onChange: (valu
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button type="button" aria-label={`推理强度：${selected.label}`}
-          className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-slate-600 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-ring">
-          <Brain className="size-3.5 shrink-0 text-slate-400" />
-          <span>推理：{selected.label}</span>
-          <ChevronsUpDown className="size-3 shrink-0 text-slate-400" />
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border bg-background px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <span>推理 {selected.label}</span>
+          <ChevronDown className="size-3.5 shrink-0" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56 p-1.5">
@@ -131,41 +137,6 @@ const slashCommands = [
   ["review", "检查当前改动", "请检查当前工作区的改动，指出问题并给出修复建议。\n\n"],
   ["explain", "解释当前项目", "请解释当前项目的结构、入口和主要数据流。\n\n"],
 ] as const;
-
-function PermissionSelector({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const selected = permissionModes.find((mode) => mode.value === value) || permissionModes[0];
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="工具权限"
-          className="flex h-8 max-w-40 items-center gap-1.5 rounded-lg px-2 text-xs text-slate-600 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ShieldCheck className="size-3.5 shrink-0 text-slate-400" />
-          <span className="truncate">{selected.label}</span>
-          <ChevronsUpDown className="ml-auto size-3 shrink-0 text-slate-400" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64 p-1.5">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">工具权限</DropdownMenuLabel>
-        {permissionModes.map((mode) => (
-          <DropdownMenuItem
-            key={mode.value}
-            className="items-start gap-2 py-2"
-            onSelect={() => onChange(mode.value)}
-          >
-            <div className="min-w-0 flex-1">
-              <div className="text-sm text-foreground">{mode.label}</div>
-              <div className="mt-0.5 text-[11px] leading-4 text-muted-foreground">{mode.hint}</div>
-            </div>
-            {mode.value === selected.value ? <Check className="mt-0.5 size-4 shrink-0" /> : null}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -198,6 +169,7 @@ export function ChatComposer({
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const slashDraft = useRef<string | null>(null);
   const [mention, setMention] = useState<{ query: string; start: number; end: number } | null>(null);
   const busy = status === "submitted" || status === "streaming";
 
@@ -271,7 +243,8 @@ export function ChatComposer({
   }
 
   function applySlash(insert: string) {
-    onChange(insert);
+    onChange(`${insert}${slashDraft.current || ""}`);
+    slashDraft.current = null;
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
@@ -281,7 +254,13 @@ export function ChatComposer({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === "Escape") {
+      if (slashQuery != null && slashDraft.current != null) {
+        onChange(slashDraft.current);
+        slashDraft.current = null;
+        return;
+      }
       setMention(null);
       onChange(mention ? value.replace(/@[^\s@]*$/, "") : value);
       return;
@@ -371,6 +350,7 @@ export function ChatComposer({
       ) : null}
 
       <PromptInput
+        className="[&_[data-slot=input-group]]:rounded-[1.5rem] [&_[data-slot=input-group]]:border-transparent [&_[data-slot=input-group]]:bg-[#f0f0f0] [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-border [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:ring-2 [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20"
         onSubmit={() => {
           if (mention && mentionOptions[0]) {
             chooseMention(mentionOptions[0]);
@@ -380,7 +360,7 @@ export function ChatComposer({
         }}
       >
         {attachments.length > 0 ? (
-          <PromptInputHeader>
+          <PromptInputHeader className="gap-1.5 px-4 pt-4">
             {attachments.map((file) => (
               <Badge key={file.fileId} variant="secondary" className="gap-1.5 font-normal">
                 <FileText />
@@ -397,10 +377,11 @@ export function ChatComposer({
           <PromptInputTextarea
             ref={textareaRef}
             value={value}
-            rows={3}
-            className="min-h-20"
-            placeholder="描述你想完成的任务…  输入 / 使用指令，@ 引用模型、工具或 Skill"
+            rows={2}
+            className="min-h-20 px-5 pt-4 pb-2 text-sm placeholder:text-muted-foreground"
+            placeholder="描述你想完成的任务…"
             onChange={(event) => {
+              if (!event.target.value.startsWith("/")) slashDraft.current = null;
               onChange(event.target.value);
               updateMention(event.target.value, event.target.selectionStart);
             }}
@@ -408,7 +389,7 @@ export function ChatComposer({
             onKeyDown={handleKeyDown}
           />
         </PromptInputBody>
-        <PromptInputFooter className="flex-wrap">
+        <PromptInputFooter className="gap-2 px-3 pb-3 pt-1">
           <input
             ref={fileRef}
             className="hidden"
@@ -420,53 +401,71 @@ export function ChatComposer({
               event.target.value = "";
             }}
           />
-          <PromptInputButton
-            title="上传附件"
-            type="button"
-            disabled={uploading}
-            onClick={() => fileRef.current?.click()}
-          >
-            {uploading ? <LoaderCircle className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
-          </PromptInputButton>
-          <PromptInputButton
-            title="快捷指令"
-            type="button"
-            onClick={() => { onChange("/"); requestAnimationFrame(() => textareaRef.current?.focus()); }}
-          >
-            <Slash className="size-4" />
-          </PromptInputButton>
-          <PromptInputButton
-            title="引用内容"
-            type="button"
-            onClick={() => {
-              const next = `${value}@`;
-              onChange(next);
-              setMention({ query: "", start: value.length, end: next.length });
-              requestAnimationFrame(() => textareaRef.current?.focus());
-            }}
-          >
-            <AtSign className="size-4" />
-          </PromptInputButton>
+          <PromptInputActionMenu>
+            <PromptInputActionMenuTrigger
+              aria-label={permissionMode === "FULL_ACCESS" ? "添加内容与设置，当前权限为完全访问" : "添加内容与设置"}
+              title={permissionMode === "FULL_ACCESS" ? "添加内容与设置（完全访问）" : "添加内容与设置"}
+              className="relative size-9 shrink-0 rounded-full border border-border bg-background p-0 text-muted-foreground hover:bg-background hover:text-foreground">
+              {uploading ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
+              {permissionMode === "FULL_ACCESS" ? <span aria-hidden="true" className="absolute right-0 top-0 size-2.5 rounded-full bg-amber-500 ring-2 ring-background" /> : null}
+            </PromptInputActionMenuTrigger>
+            <PromptInputActionMenuContent side="top" align="start" className="w-60 rounded-xl p-1.5">
+              <PromptInputActionMenuItem disabled={uploading} onSelect={() => fileRef.current?.click()}>
+                <Paperclip />上传附件
+              </PromptInputActionMenuItem>
+              <PromptInputActionMenuItem onSelect={() => { slashDraft.current = value; onChange("/"); requestAnimationFrame(() => textareaRef.current?.focus()); }}>
+                <Slash />快捷指令 <span className="ml-auto text-xs text-muted-foreground">/</span>
+              </PromptInputActionMenuItem>
+              <PromptInputActionMenuItem onSelect={() => {
+                const next = `${value}${value && !/\s$/.test(value) ? " " : ""}@`;
+                onChange(next);
+                setMention({ query: "", start: next.length - 1, end: next.length });
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              }}>
+                <AtSign />引用内容 <span className="ml-auto text-xs text-muted-foreground">@</span>
+              </PromptInputActionMenuItem>
+              <DropdownMenuSeparator />
+              {agents.length > 0 ? (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger><Bot /><span className="flex-1">Agent</span><span className="max-w-24 truncate text-xs text-muted-foreground">{agents.find((agent) => agent.id === agentId)?.name || "默认"}</span></DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-64 overflow-y-auto rounded-xl p-1.5">
+                    {agents.map((agent) => (
+                      <DropdownMenuItem key={agent.id} onSelect={() => onAgentChange(agent.id)}>
+                        <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                        {agent.id === agentId ? <Check className="size-4" /> : null}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              ) : null}
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger><ShieldCheck /><span className="flex-1">工具权限</span><span className="text-xs text-muted-foreground">{permissionModes.find((mode) => mode.value === permissionMode)?.label || "每次询问"}</span></DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-64 rounded-xl p-1.5">
+                  {permissionModes.map((mode) => (
+                    <DropdownMenuItem key={mode.value} className="items-start gap-2 py-2" onSelect={() => onPermissionModeChange(mode.value)}>
+                      <div className="min-w-0 flex-1"><div>{mode.label}</div><div className="mt-0.5 text-xs text-muted-foreground">{mode.hint}</div></div>
+                      {mode.value === permissionMode ? <Check className="mt-0.5 size-4 shrink-0" /> : null}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </PromptInputActionMenuContent>
+          </PromptInputActionMenu>
 
-          <ModelSelector
-            models={models}
-            modelId={modelId}
-            onModelChange={onModelChange}
-            agents={agents}
-            agentId={agentId}
-            onAgentChange={onAgentChange}
-            className="ml-1"
-          />
-          <ReasoningSelector value={reasoningEffort} onChange={onReasoningEffortChange} />
-          <PermissionSelector value={permissionMode} onChange={onPermissionModeChange} />
-          <div className="ml-auto flex items-center gap-2">
-            <span className="hidden text-[11px] text-slate-400 sm:block">Enter 发送 · Shift+Enter 换行</span>
+          {permissionMode === "FULL_ACCESS" ? <span className="hidden text-xs text-amber-700 sm:inline">完全访问</span> : null}
+
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <ModelSelector models={models} modelId={modelId} onModelChange={onModelChange} />
+            <ReasoningSelector value={reasoningEffort} onChange={onReasoningEffortChange} />
             <PromptInputSubmit
               status={status}
+              aria-label={busy ? "停止生成" : "发送消息"}
+              title={busy ? "停止生成" : "发送消息"}
+              className="size-9 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-[#808080] disabled:text-white disabled:opacity-100"
               disabled={!value.trim() && !busy}
               onStop={onStop}
             >
-              {busy ? null : <Send className="size-4" />}
+              {busy ? null : <ArrowUp className="size-4" />}
             </PromptInputSubmit>
           </div>
         </PromptInputFooter>

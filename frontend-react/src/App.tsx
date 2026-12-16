@@ -58,7 +58,7 @@ export default function App() {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ConversationSummary | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia("(max-width: 767px)").matches);
   const settingsRef = useRef<HTMLDivElement>(null);
   const selectedId = new URLSearchParams(location.search).get("conversationId");
 
@@ -124,7 +124,7 @@ export default function App() {
   return (
     <div className="flex h-full overflow-hidden bg-[#f7f9fb] text-slate-900">
       {sidebarOpen ? (
-        <aside className="relative z-20 flex w-[272px] shrink-0 flex-col border-r border-slate-200/80 bg-[#eef2f6]">
+        <aside className="absolute inset-y-0 left-0 z-40 flex w-[272px] shrink-0 flex-col border-r border-slate-200/80 bg-[#eef2f6] shadow-lg md:relative md:inset-auto md:shadow-none">
           <div className="flex items-center justify-between px-3 pt-3">
             <button
               className="flex flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-white/70"
@@ -167,7 +167,10 @@ export default function App() {
                     className={`w-full rounded-lg px-3 py-2 pr-8 text-left text-[13px] transition-colors ${
                       active ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-white/75"
                     }`}
-                    onClick={() => navigate(`/?conversationId=${encodeURIComponent(conversation.id)}`)}
+                    onClick={() => {
+                      navigate(`/?conversationId=${encodeURIComponent(conversation.id)}`);
+                      if (window.matchMedia("(max-width: 767px)").matches) setSidebarOpen(false);
+                    }}
                   >
                     <div className="flex min-w-0 items-center gap-1.5 font-medium">
                       {running ? (
