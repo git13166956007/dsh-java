@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class InMemoryPlanStore implements PlanStore {
     private final Map<String, PlanData> plans = new LinkedHashMap<String, PlanData>();
@@ -11,18 +12,27 @@ public final class InMemoryPlanStore implements PlanStore {
 
     @Override
     public synchronized List<PlanData> listPlans() {
-        return new ArrayList<PlanData>(plans.values());
+        String tenant = TenantContext.get();
+        return plans.values().stream().filter(plan -> tenant.equals(plan.tenantId()))
+                .collect(java.util.stream.Collectors.toList());
     }
 
     @Override
     public synchronized List<PlanStepData> listSteps(String planId) {
+        String tenant = TenantContext.get();
+        PlanData plan = plans.get(planId);
+        if (plan == null || !tenant.equals(plan.tenantId())) return List.of();
         return steps.values().stream().filter(step -> step.planId().equals(planId))
                 .sorted(java.util.Comparator.comparingInt(PlanStepData::stepNo)).toList();
     }
 
     @Override
     public synchronized void savePlan(PlanData plan) {
-        plans.put(plan.id(), plan);
+        PlanData stored = plan.tenantId() == null
+                ? new PlanData(plan.id(), TenantContext.get(), plan.title(), plan.goal(), plan.agentId(), plan.modelId(),
+                        plan.approvalRequired(), plan.maxConcurrency(), plan.status(), plan.createdAt(), plan.updatedAt())
+                : plan;
+        plans.put(stored.id(), stored);
     }
 
     @Override
@@ -32,6 +42,9 @@ public final class InMemoryPlanStore implements PlanStore {
 
     @Override
     public synchronized void deletePlan(String id) {
+        String tenant = TenantContext.get();
+        PlanData plan = plans.get(id);
+        if (plan == null || !tenant.equals(plan.tenantId())) return;
         plans.remove(id);
         steps.values().removeIf(step -> step.planId().equals(id));
     }

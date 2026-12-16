@@ -7,14 +7,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class PlanRegistry {
     private final PlanStore store;
     private final Map<String, PlanData> plans = new LinkedHashMap<String, PlanData>();
     private final Map<String, List<PlanStepData>> steps = new LinkedHashMap<String, List<PlanStepData>>();
+    private String loadedTenant;
 
     public PlanRegistry(PlanStore store) {
         this.store = store;
+        this.loadedTenant = TenantContext.get();
         try {
             for (PlanData plan : store.listPlans()) {
                 plans.put(plan.id(), plan);
@@ -26,10 +29,12 @@ public final class PlanRegistry {
     }
 
     public synchronized List<Plan> list() {
+        reloadForCurrentTenant();
         return plans.values().stream().map(this::view).toList();
     }
 
     public synchronized Plan find(String id) {
+        reloadForCurrentTenant();
         PlanData plan = plans.get(id);
         return plan == null ? null : view(plan);
     }
@@ -47,7 +52,7 @@ public final class PlanRegistry {
         String planId = UUID.randomUUID().toString();
         Instant now = Instant.now();
         PlanStatus status = approvalRequired ? PlanStatus.DRAFT : PlanStatus.APPROVED;
-        PlanData plan = new PlanData(planId, required(title, "title"), required(goal, "goal"),
+        PlanData plan = new PlanData(planId, TenantContext.get(), required(title, "title"), required(goal, "goal"),
                 blankToNull(agentId), blankToNull(modelId), approvalRequired, maxConcurrency, status, now, now);
         List<PlanStepData> planSteps = new ArrayList<PlanStepData>();
         if (inputs == null || inputs.isEmpty()) throw new IllegalArgumentException("steps must not be empty");
@@ -189,6 +194,7 @@ public final class PlanRegistry {
     }
 
     public synchronized boolean delete(String id) {
+        reloadForCurrentTenant();
         if (!plans.containsKey(id)) return false;
         try {
             store.deletePlan(id);
@@ -201,6 +207,7 @@ public final class PlanRegistry {
     }
 
     public synchronized PlanStepData step(String planId, String stepId) {
+        reloadForCurrentTenant();
         return findStep(steps.get(planId), stepId);
     }
 
@@ -239,8 +246,24 @@ public final class PlanRegistry {
     }
 
     private static PlanData withStatus(PlanData plan, PlanStatus status) {
-        return new PlanData(plan.id(), plan.title(), plan.goal(), plan.agentId(), plan.modelId(),
+        return new PlanData(plan.id(), plan.tenantId(), plan.title(), plan.goal(), plan.agentId(), plan.modelId(),
                 plan.approvalRequired(), plan.maxConcurrency(), status, plan.createdAt(), Instant.now());
+    }
+
+    private void reloadForCurrentTenant() {
+        String tenant = TenantContext.get();
+        if (tenant.equals(loadedTenant)) return;
+        try {
+            plans.clear();
+            steps.clear();
+            for (PlanData plan : store.listPlans()) {
+                plans.put(plan.id(), plan);
+                steps.put(plan.id(), new ArrayList<PlanStepData>(store.listSteps(plan.id())));
+            }
+            loadedTenant = tenant;
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to reload plans for tenant: " + tenant, exception);
+        }
     }
 
     private static void replaceStep(List<PlanStepData> planSteps, PlanStepData updated) {
@@ -260,6 +283,7 @@ public final class PlanRegistry {
     }
 
     private PlanData require(String id) {
+        reloadForCurrentTenant();
         PlanData plan = plans.get(id);
         if (plan == null) throw new IllegalArgumentException("unknown plan: " + id);
         return plan;

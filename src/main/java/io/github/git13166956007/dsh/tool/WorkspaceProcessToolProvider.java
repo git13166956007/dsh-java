@@ -24,7 +24,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Executes explicitly allowlisted programs from the configured workspace.
- * Commands are passed directly to ProcessBuilder; no shell is involved.
+ * Commands are passed directly to the selected sandbox, or ProcessBuilder on the host;
+ * no shell is used to combine arguments.
  */
 public final class WorkspaceProcessToolProvider implements AutoCloseable {
     private static final String SOURCE = "workspace-process";
@@ -34,6 +35,7 @@ public final class WorkspaceProcessToolProvider implements AutoCloseable {
     private final WorkspaceProfile fixedProfile;
     private final ObjectMapper objectMapper;
     private final ExecutorService readers = Executors.newCachedThreadPool();
+    private final WorkspaceSandbox sandbox;
 
     public WorkspaceProcessToolProvider(Path root, Set<String> allowedCommands, int maxTimeoutSeconds,
                                         long maxOutputBytes, ObjectMapper objectMapper) {
@@ -41,21 +43,28 @@ public final class WorkspaceProcessToolProvider implements AutoCloseable {
         validateTimeout(maxTimeoutSeconds);
         validateBytes(maxOutputBytes);
         this.workspaces = null;
+        this.sandbox = new HostWorkspaceSandbox();
         this.fixedProfile = new WorkspaceProfile("fixed", "Fixed workspace", initialized.toString(), true, true,
                 false, 1_000_000, 1_000_000, maxTimeoutSeconds, maxOutputBytes, normalizeCommands(allowedCommands));
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
     }
 
     public WorkspaceProcessToolProvider(WorkspaceRegistry workspaces, ObjectMapper objectMapper) {
-        this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
+        this(workspaces, objectMapper, new HostWorkspaceSandbox());
+    }
+
+    public WorkspaceProcessToolProvider(WorkspaceRegistry workspaces, ObjectMapper objectMapper,
+                                        WorkspaceSandbox sandbox) {
+        this.workspaces = workspaces;
         this.fixedProfile = null;
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
+        this.sandbox = Objects.requireNonNull(sandbox, "sandbox");
     }
 
     public void register(ToolRegistry tools) {
         Objects.requireNonNull(tools, "tools");
         tools.registerExternal(new ToolDefinition("workspace_exec",
-                "Run an allowlisted program in the configured workspace without a shell.", schema(objectMapper)),
+                "Run an allowlisted program in the configured workspace.", schema(objectMapper)),
                 this::execute, SOURCE, true);
     }
 
@@ -90,7 +99,7 @@ public final class WorkspaceProcessToolProvider implements AutoCloseable {
         }
 
         long maxOutputBytes = profile.maxProcessOutputBytes();
-        Process process = new ProcessBuilder(commandLine).directory(Path.of(profile.directory()).toFile()).redirectErrorStream(true).start();
+        Process process = sandbox.start(commandLine, Path.of(profile.directory()));
         Future<ProcessOutput> output = readers.submit(() -> readOutput(process.getInputStream(), maxOutputBytes));
         try {
             boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
@@ -103,6 +112,7 @@ public final class WorkspaceProcessToolProvider implements AutoCloseable {
             commandLine.subList(1, commandLine.size()).forEach(args::add);
             result.put("exitCode", finished ? process.exitValue() : -1);
             result.put("timedOut", !finished);
+            result.put("sandbox", sandbox.id());
             result.put("truncated", captured.truncated());
             result.put("output", captured.text());
             return objectMapper.writeValueAsString(result);

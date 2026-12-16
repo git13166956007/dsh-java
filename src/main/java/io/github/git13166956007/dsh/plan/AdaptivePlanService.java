@@ -98,7 +98,9 @@ public final class AdaptivePlanService {
         for (JsonNode step : stepNodes) {
             String stepTitle = required(step.path("title").asText(null), "generated step title");
             String instruction = required(step.path("instruction").asText(null), "generated step instruction");
-            String subAgentId = chooseSubAgent(stepTitle + "\n" + instruction, step);
+            String subAgentId = allowDynamicSubAgents && hasWorkerSpec(step)
+                    ? createDynamicSubAgent(step, stepTitle, instruction, modelId)
+                    : chooseSubAgent(stepTitle + "\n" + instruction, step);
             if (subAgentId == null && allowDynamicSubAgents) {
                 subAgentId = createDynamicSubAgent(step, stepTitle, instruction, modelId);
             }
@@ -143,6 +145,11 @@ public final class AdaptivePlanService {
         return subAgents.create(name, AgentMode.EXECUTION, workerModelId, systemPrompt, maxTurns, allowedTools,
                 skillIds, true, maxToolCalls, timeoutSeconds, maxDepth, priority, costWeight,
                 maxConcurrentRuns, capabilityTags).id();
+    }
+
+    private static boolean hasWorkerSpec(JsonNode step) {
+        JsonNode worker = step == null ? null : step.path("worker");
+        return worker != null && worker.isObject() && !worker.isEmpty();
     }
 
     private List<String> filterTools(List<String> values) {

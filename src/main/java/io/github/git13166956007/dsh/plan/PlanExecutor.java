@@ -8,6 +8,7 @@ import io.github.git13166956007.dsh.run.RunKind;
 import io.github.git13166956007.dsh.run.Run;
 import io.github.git13166956007.dsh.run.RunManager;
 import io.github.git13166956007.dsh.run.RunSpec;
+import io.github.git13166956007.dsh.security.TenantContext;
 import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,7 +44,12 @@ public final class PlanExecutor implements AutoCloseable {
     public Plan execute(String id, String apiKey) {
         Plan plan = plans.start(id);
         String runId = startRun(plan);
-        executor.submit(() -> run(plan.id(), apiKey, runId));
+        String tenant = TenantContext.get();
+        executor.submit(() -> {
+            TenantContext.set(tenant);
+            try { run(plan.id(), apiKey, runId); }
+            finally { TenantContext.clear(); }
+        });
         return plan;
     }
 
@@ -126,7 +132,12 @@ public final class PlanExecutor implements AutoCloseable {
                     if (running.size() >= current.maxConcurrency() || !pending.contains(step.id()) || !ready(step, current)) continue;
                     pending.remove(step.id());
                     plans.startStep(id, step.id());
-                    running.put(step.id(), completions.submit(() -> executeStep(id, step, apiKey, runId)));
+                    String tenant = TenantContext.get();
+                    running.put(step.id(), completions.submit(() -> {
+                        TenantContext.set(tenant);
+                        try { return executeStep(id, step, apiKey, runId); }
+                        finally { TenantContext.clear(); }
+                    }));
                 }
 
                 if (running.isEmpty()) {
@@ -140,7 +151,8 @@ public final class PlanExecutor implements AutoCloseable {
                 if (outcome.waitingApproval()) {
                     plans.waitStepForApproval(id, outcome.stepId(), outcome.result());
                     plans.waitForApproval(id);
-                    pendingApprovals.put(outcome.approvalRunId(), new PendingPlan(id, apiKey, runId, outcome.stepId()));
+            pendingApprovals.put(outcome.approvalRunId(), new PendingPlan(id, apiKey, runId, outcome.stepId(),
+                    TenantContext.get()));
                     event(runId, "plan_approval_required", outcome.approvalRunId());
                     return;
                 }
@@ -298,8 +310,14 @@ public final class PlanExecutor implements AutoCloseable {
                     .findFirst().orElse(null);
             if (step != null) plans.completeStep(plan.id(), step.id(), result.answer());
             plans.resume(plan.id());
-            PendingPlan resumed = new PendingPlan(pending.planId(), effectiveApiKey, pending.planRunId(), pending.stepId());
-            executor.submit(() -> run(plan.id(), resumed.apiKey(), resumed.planRunId()));
+            PendingPlan resumed = new PendingPlan(pending.planId(), effectiveApiKey, pending.planRunId(),
+                    pending.stepId(), pending.tenantId());
+            String tenant = pending.tenantId();
+            executor.submit(() -> {
+                TenantContext.set(tenant);
+                try { run(plan.id(), resumed.apiKey(), resumed.planRunId()); }
+                finally { TenantContext.clear(); }
+            });
         }
         return result;
     }
@@ -310,7 +328,8 @@ public final class PlanExecutor implements AutoCloseable {
         if (approvalRun == null || approvalRun.planId() == null || approvalRun.stepId() == null) return null;
         Plan plan = plans.find(approvalRun.planId());
         if (plan == null || plan.status().terminal()) return null;
-        return new PendingPlan(plan.id(), null, approvalRun.parentRunId(), approvalRun.stepId());
+        return new PendingPlan(plan.id(), null, approvalRun.parentRunId(), approvalRun.stepId(),
+                io.github.git13166956007.dsh.security.TenantContext.get());
     }
 
     private static boolean ready(PlanStep step, Plan plan) {
@@ -330,7 +349,7 @@ public final class PlanExecutor implements AutoCloseable {
     private record StepOutcome(String stepId, boolean success, boolean waitingApproval, String result, String approvalRunId) {
     }
 
-    private record PendingPlan(String planId, String apiKey, String planRunId, String stepId) {
+    private record PendingPlan(String planId, String apiKey, String planRunId, String stepId, String tenantId) {
     }
 
     @Override

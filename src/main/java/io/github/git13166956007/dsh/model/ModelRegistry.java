@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class ModelRegistry {
     private final ModelProfileStore store;
@@ -20,6 +21,8 @@ public final class ModelRegistry {
     private final ModelUsageStore usageStore;
     private final Map<String, ModelProfileData> profiles = new LinkedHashMap<String, ModelProfileData>();
     private final Map<String, ModelProvider> providers = new ConcurrentHashMap<String, ModelProvider>();
+    private String loadedTenant;
+    private volatile ModelTokenizer defaultTokenizer;
 
     public ModelRegistry(ModelProfileStore store, String baseUrl, String provider, String model,
                          String apiKey, String proxyHost, int proxyPort) {
@@ -37,6 +40,7 @@ public final class ModelRegistry {
         this.store = store;
         this.healthStore = healthStore;
         this.usageStore = usageStore;
+        this.loadedTenant = TenantContext.get();
         try {
             profiles.putAll(index(store.list()));
             if (profiles.isEmpty()) {
@@ -56,10 +60,12 @@ public final class ModelRegistry {
     }
 
     public synchronized List<ModelProfile> list() {
+        reloadForCurrentTenant();
         return profiles.values().stream().map(ModelProfile::from).toList();
     }
 
     public synchronized ModelProfile find(String id) {
+        reloadForCurrentTenant();
         ModelProfileData profile = profiles.get(id);
         return profile == null ? null : ModelProfile.from(profile);
     }
@@ -109,10 +115,12 @@ public final class ModelRegistry {
         return provider.listModels(profile, requestApiKey, objectMapper);
     }
 
+    public void setDefaultTokenizer(ModelTokenizer tokenizer) { this.defaultTokenizer = tokenizer; }
+
     public synchronized ModelTokenizer tokenizer(String id) {
         ModelProfileData profile = resolve(id);
         ModelProvider provider = provider(profile.provider());
-        if (provider == null) return ModelTokenizer.approximate();
+        if (provider == null) return defaultTokenizer != null ? defaultTokenizer : ModelTokenizer.approximate();
         ModelTokenizer tokenizer = provider.tokenizer(profile);
         return tokenizer == null ? ModelTokenizer.approximate() : tokenizer;
     }
@@ -194,6 +202,7 @@ public final class ModelRegistry {
                                              Double frequencyPenalty, Double presencePenalty, Integer timeoutSeconds,
                                              String requestOptionsJson, String fallbackModelId, String failoverPolicy,
                                              Double inputPricePerMillionTokens, Double outputPricePerMillionTokens) {
+        reloadForCurrentTenant();
         String id = UUID.randomUUID().toString();
         boolean nextEnabled = enabled == null || enabled;
         boolean nextActive = nextEnabled && (Boolean.TRUE.equals(active)
@@ -274,6 +283,7 @@ public final class ModelRegistry {
                                              Double frequencyPenalty, Double presencePenalty, Integer timeoutSeconds,
                                              String requestOptionsJson, String failoverPolicy,
                                              Double inputPricePerMillionTokens, Double outputPricePerMillionTokens) {
+        reloadForCurrentTenant();
         ModelProfileData current = require(id);
         boolean nextActive = active == null ? current.active() : active;
         boolean nextEnabled = enabled == null ? current.enabled() : enabled;
@@ -313,6 +323,7 @@ public final class ModelRegistry {
         if (patch == null || !patch.isObject()) {
             throw new IllegalArgumentException("model patch must be a JSON object");
         }
+        reloadForCurrentTenant();
         ModelProfileData current = require(id);
         boolean nextEnabled = booleanValue(patch, "enabled", current.enabled());
         boolean nextActive = booleanValue(patch, "active", current.active());
@@ -357,6 +368,7 @@ public final class ModelRegistry {
     }
 
     public synchronized ModelProfile activate(String id) {
+        reloadForCurrentTenant();
         ModelProfileData target = require(id);
         if (!target.enabled()) throw new IllegalArgumentException("model is disabled: " + id);
         deactivateAll();
@@ -371,6 +383,7 @@ public final class ModelRegistry {
     }
 
     public synchronized boolean delete(String id) {
+        reloadForCurrentTenant();
         if (!profiles.containsKey(id)) return false;
         if (profiles.values().stream().anyMatch(profile -> id.equals(profile.fallbackModelId()))) {
             throw new IllegalArgumentException("model is referenced as a fallback: " + id);
@@ -389,6 +402,7 @@ public final class ModelRegistry {
     }
 
     public synchronized ModelProfileData resolve(String id) {
+        reloadForCurrentTenant();
         if (id != null && !id.trim().isEmpty()) {
             ModelProfileData explicit = require(id.trim());
             if (!explicit.enabled()) throw new IllegalStateException("model is disabled: " + id);
@@ -530,6 +544,20 @@ public final class ModelRegistry {
             profiles.put(profile.id(), profile);
         } catch (Exception exception) {
             throw new IllegalStateException("failed to save model profile", exception);
+        }
+    }
+
+    private void reloadForCurrentTenant() {
+        String tenant = TenantContext.get();
+        if (tenant.equals(loadedTenant)) return;
+        try {
+            Map<String, ModelProfileData> persisted = index(store.list());
+            profiles.clear();
+            profiles.putAll(persisted);
+            loadedTenant = tenant;
+            normalizeActiveSelection();
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to reload model profiles for tenant: " + tenant, exception);
         }
     }
 

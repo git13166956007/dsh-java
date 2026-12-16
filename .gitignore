@@ -2,12 +2,13 @@ out/
 build/
 .gradle/
 node_modules/
-frontend/dist/
+frontend-react/dist/
 output/playwright/
 .playwright/
 .playwright-cli/
 .env
 .env.*
+.dsh-secret-key
 !.env.example
 *.class
 .idea/

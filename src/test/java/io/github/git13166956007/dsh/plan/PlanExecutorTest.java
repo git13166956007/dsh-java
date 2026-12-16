@@ -95,6 +95,32 @@ class PlanExecutorTest {
     }
 
     @Test
+    void planStepBookkeepingDoesNotConsumeSubAgentConcurrency() throws Exception {
+        ChatModel model = (messages, definitions) -> new ModelResponse("ok", List.of(), "stop");
+        PlanRegistry registry = new PlanRegistry(new InMemoryPlanStore());
+        SubAgentProfileRegistry profiles = new SubAgentProfileRegistry(new InMemorySubAgentProfileStore(), 1);
+        io.github.git13166956007.dsh.agent.SubAgentProfile worker = profiles.create(
+                "Single worker", io.github.git13166956007.dsh.agent.AgentMode.EXECUTION, null, "", 2,
+                List.of(), List.of(), true, 8, 300, 1, 50, 1.0, 1, List.of());
+        Plan plan = registry.create("Sub-agent concurrency", "Run one worker", null, null, false, 1,
+                List.of(new PlanRegistry.PlanStepInput("Worker step", "Do the work", 1, worker.id())));
+        RunManager runs = new RunManager(new InMemoryRunStore());
+        AgentLoop agent = AgentTestSupport.loop(model, new ToolRegistry(), null, null, null, runs, 1);
+        try (PlanExecutor executor = new PlanExecutor(registry, agent,
+                new io.github.git13166956007.dsh.agent.SubAgentRunner(agent, profiles), runs)) {
+            executor.execute(plan.id(), null);
+            long deadline = System.currentTimeMillis() + 3000;
+            while (!registry.find(plan.id()).status().terminal() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20);
+            }
+        } finally {
+            agent.close();
+        }
+
+        assertEquals(PlanStatus.COMPLETED, registry.find(plan.id()).status());
+    }
+
+    @Test
     void passesCompletedDependencyResultsToTheNextStep() throws Exception {
         AtomicInteger calls = new AtomicInteger();
         AtomicReference<String> dependentPrompt = new AtomicReference<>();

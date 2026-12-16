@@ -81,11 +81,11 @@ class RunManagerTest {
     @Test
     void atomicTransitionDoesNotAdvanceStateWhenItsEventConflicts() throws Exception {
         InMemoryRunStore store = new InMemoryRunStore();
-        RunData current = new RunData("run-atomic", null, RunKind.AGENT, RunStatus.RUNNING, null, null, null,
+        RunData current = new RunData("run-atomic", "default", null, RunKind.AGENT, RunStatus.RUNNING, null, null, null,
                 null, null, java.time.Instant.now(), null, null, null);
         store.saveRun(current);
         store.saveEvent(new RunEventData(1, current.id(), "transition", "existing", "payload", java.time.Instant.now()));
-        RunData next = new RunData(current.id(), current.parentRunId(), current.kind(), RunStatus.COMPLETED,
+        RunData next = new RunData(current.id(), current.tenantId(), current.parentRunId(), current.kind(), RunStatus.COMPLETED,
                 current.conversationId(), current.planId(), current.stepId(), current.agentId(), current.modelId(),
                 current.startedAt(), java.time.Instant.now(), null, "done");
 

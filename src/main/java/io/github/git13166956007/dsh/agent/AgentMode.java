@@ -4,7 +4,7 @@ import java.util.Locale;
 
 public enum AgentMode {
     CHAT("chat", true),
-    PLANNING("planning", false),
+    PLANNING("planning", true),
     EXECUTION("execution", true);
 
     private final String value;

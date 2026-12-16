@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import tools.jackson.databind.JsonNode;
+import io.github.git13166956007.dsh.security.TenantContext;
 import tools.jackson.databind.ObjectMapper;
 
 public final class MariaDbSubAgentProfileStore implements SubAgentProfileStore {
@@ -32,8 +33,9 @@ public final class MariaDbSubAgentProfileStore implements SubAgentProfileStore {
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id, name, mode, model_id, system_prompt, max_turns, allowed_tools, skill_ids, enabled, "
                              + "max_tool_calls, timeout_seconds, max_depth, priority, cost_weight, max_concurrent_runs, capability_tags, permissions_json "
-                             + "FROM dsh_sub_agent_profile ORDER BY created_at, id");
-             ResultSet rows = statement.executeQuery()) {
+                             + "FROM dsh_sub_agent_profile WHERE tenant_id=? ORDER BY created_at, id")) {
+            statement.setString(1, TenantContext.get());
+            try (ResultSet rows = statement.executeQuery()) {
             while (rows.next()) result.add(new SubAgentProfileData(rows.getString("id"), rows.getString("name"),
                     AgentMode.parse(rows.getString("mode")), rows.getString("model_id"), rows.getString("system_prompt"),
                     rows.getInt("max_turns"), split(rows.getString("allowed_tools")), split(rows.getString("skill_ids")),
@@ -41,6 +43,7 @@ public final class MariaDbSubAgentProfileStore implements SubAgentProfileStore {
                     rows.getInt("max_depth"), rows.getInt("priority"), rows.getDouble("cost_weight"),
                     rows.getInt("max_concurrent_runs"), split(rows.getString("capability_tags")),
                     readMap(rows.getString("permissions_json"))));
+        }
         }
         return result;
     }
@@ -52,7 +55,7 @@ public final class MariaDbSubAgentProfileStore implements SubAgentProfileStore {
                      "INSERT INTO dsh_sub_agent_profile "
                              + "(id, name, mode, model_id, system_prompt, max_turns, allowed_tools, skill_ids, enabled, "
                              + "max_tool_calls, timeout_seconds, max_depth, priority, cost_weight, max_concurrent_runs, capability_tags, permissions_json) "
-                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), "
                              + "mode=VALUES(mode), model_id=VALUES(model_id), system_prompt=VALUES(system_prompt), "
                              + "max_turns=VALUES(max_turns), allowed_tools=VALUES(allowed_tools), skill_ids=VALUES(skill_ids), "
                              + "enabled=VALUES(enabled), max_tool_calls=VALUES(max_tool_calls), "
@@ -76,6 +79,7 @@ public final class MariaDbSubAgentProfileStore implements SubAgentProfileStore {
             statement.setInt(15, profile.maxConcurrentRuns());
             statement.setString(16, join(profile.capabilityTags()));
             statement.setString(17, write(profile.permissions()));
+            statement.setString(18, TenantContext.get());
             statement.executeUpdate();
         }
     }
@@ -83,8 +87,10 @@ public final class MariaDbSubAgentProfileStore implements SubAgentProfileStore {
     @Override
     public void delete(String id) throws SQLException {
         try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement("DELETE FROM dsh_sub_agent_profile WHERE id = ?")) {
+             PreparedStatement statement = connection.prepareStatement(
+                     "DELETE FROM dsh_sub_agent_profile WHERE id = ? AND tenant_id=?")) {
             statement.setString(1, id);
+            statement.setString(2, TenantContext.get());
             statement.executeUpdate();
         }
     }
@@ -121,6 +127,7 @@ public final class MariaDbSubAgentProfileStore implements SubAgentProfileStore {
             addColumn(connection, "max_concurrent_runs INT NOT NULL DEFAULT 4");
             addColumn(connection, "capability_tags TEXT NULL");
             addColumn(connection, "permissions_json TEXT NULL");
+            addColumn(connection, "tenant_id VARCHAR(128) NOT NULL DEFAULT 'default'");
         } catch (SQLException exception) {
             throw new IllegalStateException("failed to initialize sub-agent profile schema", exception);
         }

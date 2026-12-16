@@ -5,14 +5,67 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 import java.util.List;
+import java.util.ArrayList;
+import io.github.git13166956007.dsh.security.Principal;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 class ToolRegistryTest {
+    @Test
+    void executionListenerRecordsSecurityRelevantOutcomes() throws Exception {
+        RecordingListener listener = new RecordingListener();
+        ToolRegistry registry = new ToolRegistry(null, listener);
+        registry.register(new ToolDefinition("demo", "Demo tool.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")),
+                arguments -> {
+                    throw new IllegalStateException("tool failed");
+                });
+        registry.registerExternal(new ToolDefinition("approval", "Approval tool.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> "ok", "test", true);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.execute("unknown", JsonNodeFactory.instance.objectNode()));
+        assertThrows(ToolApprovalRequiredException.class,
+                () -> registry.execute("approval", JsonNodeFactory.instance.objectNode()));
+        assertEquals("ok", registry.executeApproved("approval", JsonNodeFactory.instance.objectNode(), null));
+        assertThrows(IllegalStateException.class,
+                () -> registry.execute("demo", JsonNodeFactory.instance.objectNode()));
+
+        assertEquals("DENIED:unknown", listener.events.get(0));
+        assertEquals("PENDING:approval", listener.events.get(1));
+        assertEquals("ALLOWED:approval", listener.events.get(2));
+        assertEquals("FAILED:demo", listener.events.get(3));
+    }
+
+    private static final class RecordingListener implements ToolExecutionListener {
+        private final List<String> events = new ArrayList<String>();
+
+        @Override
+        public void onAllowed(Principal principal, String toolName, JsonNode arguments) {
+            events.add("ALLOWED:" + toolName);
+        }
+
+        @Override
+        public void onDenied(Principal principal, String toolName, JsonNode arguments, String reason) {
+            events.add("DENIED:" + toolName);
+        }
+
+        @Override
+        public void onApprovalRequired(Principal principal, String toolName, JsonNode arguments) {
+            events.add("PENDING:" + toolName);
+        }
+
+        @Override
+        public void onFailed(Principal principal, String toolName, JsonNode arguments, String reason) {
+            events.add("FAILED:" + toolName);
+        }
+    }
+
     @Test
     void disabledToolsAreHiddenAndCannotExecute() throws Exception {
         ToolRegistry registry = new ToolRegistry();

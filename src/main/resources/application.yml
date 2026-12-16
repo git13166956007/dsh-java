@@ -1,6 +1,14 @@
 spring:
   application:
     name: dsh-java
+  flyway:
+    enabled: ${DSH_FLYWAY_ENABLED:true}
+    url: ${spring.datasource.url:${DSH_DB_URL:jdbc:mariadb://127.0.0.1:3307/dsh}}
+    user: ${spring.datasource.username:${DSH_DB_USER:dsh}}
+    password: ${spring.datasource.password:${DSH_DB_PASSWORD:dsh-local-password}}
+    baseline-on-migrate: true
+    baseline-version: '1'
+    locations: classpath:db/migration
 
 server:
   port: ${SERVER_PORT:18080}
@@ -23,7 +31,39 @@ dsh:
   context:
     max-provider-tokens: ${DSH_CONTEXT_MAX_PROVIDER_TOKENS:4000}
   security:
+    allowed-hosts: ${DSH_SECURITY_ALLOWED_HOSTS:localhost,127.0.0.1,[::1]}
+    kms:
+      enabled: ${DSH_KMS_ENABLED:false}
+      provider: ${DSH_KMS_PROVIDER:aws-secrets-manager}
+      current-secret-id: ${DSH_KMS_CURRENT_SECRET_ID:}
+      current-secret-field: ${DSH_KMS_CURRENT_SECRET_FIELD:secret}
+    previous-secret-id: ${DSH_KMS_PREVIOUS_SECRET_ID:}
+    previous-secret-field: ${DSH_KMS_PREVIOUS_SECRET_FIELD:secret}
+    region: ${DSH_KMS_REGION:}
+    endpoint: ${DSH_KMS_ENDPOINT:}
+    oidc:
+      enabled: ${DSH_OIDC_ENABLED:false}
+      discovery-url: ${DSH_OIDC_DISCOVERY_URL:}
+      issuer: ${DSH_OIDC_ISSUER:}
+      audience: ${DSH_OIDC_AUDIENCE:}
+      tenant-claim: ${DSH_OIDC_TENANT_CLAIM:tid}
+      default-tenant: ${DSH_OIDC_DEFAULT_TENANT:default}
+      roles-claims: ${DSH_OIDC_ROLES_CLAIMS:roles}
+      group-roles: ${DSH_OIDC_GROUP_ROLES:}
+      key-cache-seconds: ${DSH_OIDC_KEY_CACHE_SECONDS:3600}
+    authorization:
+      tools-default-deny: ${DSH_AUTHORIZATION_TOOLS_DEFAULT_DENY:false}
+      role-tool-bindings: ${DSH_AUTHORIZATION_ROLE_TOOL_BINDINGS:}
     secret-key: ${DSH_SECRET_KEY:}
+    secret-key-file: ${DSH_SECRET_KEY_FILE:.dsh-secret-key}
+    previous-secret-key: ${DSH_PREVIOUS_SECRET_KEY:}
+    previous-secret-key-file: ${DSH_PREVIOUS_SECRET_KEY_FILE:.dsh-previous-secret-key}
+    admin-api-key: ${DSH_ADMIN_API_KEY:}
+    enforce-authentication: ${DSH_ENFORCE_AUTHENTICATION:false}
+    auth-rate-limit:
+      max-failures: ${DSH_AUTH_RATE_LIMIT_MAX_FAILURES:10}
+      failure-window-seconds: ${DSH_AUTH_RATE_LIMIT_FAILURE_WINDOW_SECONDS:300}
+      block-seconds: ${DSH_AUTH_RATE_LIMIT_BLOCK_SECONDS:300}
   agent:
     max-turns: ${DSH_AGENT_MAX_TURNS:8}
   memory:
@@ -42,6 +82,14 @@ dsh:
       allowed-commands: ${DSH_WORKSPACE_PROCESS_COMMANDS:}
       max-timeout-seconds: ${DSH_WORKSPACE_PROCESS_MAX_TIMEOUT_SECONDS:120}
       max-output-bytes: ${DSH_WORKSPACE_PROCESS_MAX_OUTPUT_BYTES:1000000}
+      sandbox:
+        enabled: ${DSH_WORKSPACE_PROCESS_SANDBOX_ENABLED:false}
+        image: ${DSH_WORKSPACE_PROCESS_SANDBOX_IMAGE:debian:stable-slim}
+        memory: ${DSH_WORKSPACE_PROCESS_SANDBOX_MEMORY:256m}
+        cpus: ${DSH_WORKSPACE_PROCESS_SANDBOX_CPUS:0.5}
+        read-only-workspace: ${DSH_WORKSPACE_PROCESS_SANDBOX_READ_ONLY_WORKSPACE:false}
+    shell:
+      enabled: ${DSH_SHELL_TOOL_ENABLED:true}
   skills:
     directory: ${DSH_SKILLS_DIR:skills}
   plugins:

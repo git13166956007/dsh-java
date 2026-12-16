@@ -4,6 +4,7 @@ import java.time.Instant;
 
 record RunData(
         String id,
+        String tenantId,
         String parentRunId,
         RunKind kind,
         RunStatus status,

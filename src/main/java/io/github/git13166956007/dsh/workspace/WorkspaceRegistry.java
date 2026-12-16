@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class WorkspaceRegistry {
     private final WorkspaceStore store;
@@ -27,7 +28,8 @@ public final class WorkspaceRegistry {
                 WorkspaceProfileData fallback = new WorkspaceProfileData("default", "Default workspace",
                         normalizeDirectory(directory), true, true, writeEnabled, validBytes(maxReadBytes, "maxReadBytes"),
                         validBytes(maxWriteBytes, "maxWriteBytes"), validTimeout(maxProcessTimeoutSeconds),
-                        validBytes(maxProcessOutputBytes, "maxProcessOutputBytes"), normalizeCommands(allowedCommands));
+                        validBytes(maxProcessOutputBytes, "maxProcessOutputBytes"), normalizeCommands(allowedCommands),
+                        TenantContext.get());
                 profiles.put(fallback.id(), fallback);
                 store.save(fallback);
             } else {
@@ -40,20 +42,27 @@ public final class WorkspaceRegistry {
 
     public synchronized List<WorkspaceProfile> list() {
         return profiles.values().stream()
+                .filter(profile -> matchesTenant(profile))
                 .sorted(Comparator.comparing(WorkspaceProfileData::active).reversed().thenComparing(WorkspaceProfileData::name))
                 .map(WorkspaceProfile::from).toList();
     }
 
     public synchronized WorkspaceProfile find(String id) {
         WorkspaceProfileData profile = profiles.get(id);
-        return profile == null ? null : WorkspaceProfile.from(profile);
+        if (profile == null || !matchesTenant(profile)) return null;
+        return WorkspaceProfile.from(profile);
     }
 
     public synchronized WorkspaceProfile active() {
         return profiles.values().stream().filter(profile -> profile.enabled() && profile.active()).findFirst()
-                .or(() -> profiles.values().stream().filter(WorkspaceProfileData::enabled).findFirst())
+                .or(() -> profiles.values().stream().filter(p -> p.enabled() && matchesTenant(p)).findFirst())
                 .map(WorkspaceProfile::from)
                 .orElseThrow(() -> new IllegalStateException("no enabled workspace is active"));
+    }
+
+    private static boolean matchesTenant(WorkspaceProfileData profile) {
+        String tenant = TenantContext.get();
+        return profile.tenantId() == null ? "default".equals(tenant) : profile.tenantId().equals(tenant);
     }
 
     public synchronized WorkspaceProfile create(String name, String directory, Boolean enabled, Boolean active,
@@ -70,7 +79,7 @@ public final class WorkspaceRegistry {
                 validBytes(maxWriteBytes == null ? 1_000_000 : maxWriteBytes, "maxWriteBytes"),
                 validTimeout(maxProcessTimeoutSeconds == null ? 120 : maxProcessTimeoutSeconds),
                 validBytes(maxProcessOutputBytes == null ? 1_000_000 : maxProcessOutputBytes, "maxProcessOutputBytes"),
-                normalizeCommands(allowedCommands));
+                normalizeCommands(allowedCommands), TenantContext.get());
         if (profiles.values().stream().anyMatch(item -> item.name().equalsIgnoreCase(profile.name()))) {
             throw new IllegalArgumentException("workspace name already exists: " + profile.name());
         }
@@ -97,7 +106,8 @@ public final class WorkspaceRegistry {
                 longValue(patch, "maxWriteBytes", current.maxWriteBytes(), "maxWriteBytes"),
                 intValue(patch, "maxProcessTimeoutSeconds", current.maxProcessTimeoutSeconds(), "maxProcessTimeoutSeconds"),
                 longValue(patch, "maxProcessOutputBytes", current.maxProcessOutputBytes(), "maxProcessOutputBytes"),
-                patch.has("allowedCommands") ? normalizeCommands(patch.path("allowedCommands")) : current.allowedCommands());
+                patch.has("allowedCommands") ? normalizeCommands(patch.path("allowedCommands")) : current.allowedCommands(),
+                current.tenantId());
         if (active) deactivateAll();
         save(updated);
         ensureActive();
@@ -114,7 +124,8 @@ public final class WorkspaceRegistry {
     }
 
     public synchronized boolean delete(String id) {
-        if (!profiles.containsKey(id)) return false;
+        WorkspaceProfileData target = profiles.get(id);
+        if (target == null || !matchesTenant(target)) return false;
         profiles.remove(id);
         try {
             store.delete(id);
@@ -160,14 +171,16 @@ public final class WorkspaceRegistry {
 
     private WorkspaceProfileData require(String id) {
         WorkspaceProfileData profile = profiles.get(id);
-        if (profile == null) throw new IllegalArgumentException("unknown workspace: " + id);
+        if (profile == null || !matchesTenant(profile)) {
+            throw new IllegalArgumentException("unknown workspace: " + id);
+        }
         return profile;
     }
 
     private static WorkspaceProfileData copy(WorkspaceProfileData value, boolean enabled, boolean active) {
         return new WorkspaceProfileData(value.id(), value.name(), value.directory(), enabled, active,
                 value.writeEnabled(), value.maxReadBytes(), value.maxWriteBytes(), value.maxProcessTimeoutSeconds(),
-                value.maxProcessOutputBytes(), value.allowedCommands());
+                value.maxProcessOutputBytes(), value.allowedCommands(), value.tenantId());
     }
 
     private static Map<String, WorkspaceProfileData> index(List<WorkspaceProfileData> values) {

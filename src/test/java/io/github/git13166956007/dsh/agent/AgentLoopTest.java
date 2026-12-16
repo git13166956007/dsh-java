@@ -12,6 +12,7 @@ import io.github.git13166956007.dsh.context.ContextManager;
 import io.github.git13166956007.dsh.context.ContextProvider;
 import io.github.git13166956007.dsh.context.ContextFragment;
 import io.github.git13166956007.dsh.context.InMemoryConversationStore;
+import io.github.git13166956007.dsh.security.ApprovalMode;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +62,29 @@ class AgentLoopTest {
     }
 
     @Test
+    void instructsConversationAgentsToTrackSubstantialTasksWhenTodoToolsAreAvailable() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        new io.github.git13166956007.dsh.tool.TodoToolProvider(new ObjectMapper(),
+                new io.github.git13166956007.dsh.todo.InMemoryTodoStore()).register(tools);
+        List<String> prompts = new ArrayList<>();
+        ChatModel model = (messages, definitions) -> {
+            prompts.add(messages.get(0).content());
+            return new ModelResponse("done", List.of(), "stop");
+        };
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 2);
+        try {
+            loop.runDetailed("multi-step work", null, List.of(), null, null, AgentMode.CHAT,
+                    "conversation", "conversation-1", AgentRunContext.chat("conversation-1", null), ApprovalMode.FULL_ACCESS);
+            loop.runDetailed("plan work", null, List.of(), null, null, AgentMode.PLANNING,
+                    "conversation", "conversation-1", AgentRunContext.chat("conversation-1", null), ApprovalMode.FULL_ACCESS);
+            assertTrue(prompts.get(0).contains("todo_start"));
+            assertFalse(prompts.get(1).contains("todo_start"));
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
     void executesToolThenReturnsFinalAnswer() throws Exception {
         ToolRegistry tools = new ToolRegistry();
         AtomicInteger executions = new AtomicInteger();
@@ -95,6 +119,149 @@ class AgentLoopTest {
         assertEquals("demo_echo", result.conversationMessages().get(0).toolCalls().get(0).name());
         assertEquals(ChatMessage.Role.TOOL, result.conversationMessages().get(1).role());
         assertEquals(ChatMessage.Role.ASSISTANT, result.conversationMessages().get(2).role());
+    }
+
+    @Test
+    void planningModeGetsEnoughTurnsForReadOnlyProjectInspection() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger modelCalls = new AtomicInteger();
+        ChatModel model = (messages, definitions) -> {
+            int call = modelCalls.incrementAndGet();
+            if (call <= 3) {
+                return new ModelResponse(null,
+                        List.of(new ToolCall("plan-read-" + call, "time_now",
+                                JsonNodeFactory.instance.objectNode())), "tool_calls");
+            }
+            return new ModelResponse("## Implementation plan\n\n1. Inspect\n2. Verify", List.of(), "stop");
+        };
+
+        AgentExecutionOptions options = new AgentExecutionOptions(null, AgentMode.PLANNING, "", 1,
+                Set.of("time_now"), null, 16, 300, 4, Map.of(), ApprovalMode.REQUEST_APPROVAL);
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 1);
+        try {
+            AgentRunResult result = loop.runDetailed("plan a read-only inspection", null, List.of(), options);
+            assertEquals("## Implementation plan\n\n1. Inspect\n2. Verify", result.answer());
+            assertEquals(4, modelCalls.get());
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
+    void productiveTaskContinuesBeyondLegacyTurnLimit() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger executions = new AtomicInteger();
+        tools.register(new ToolDefinition("lookup_step", "Look up the next step.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+                    executions.incrementAndGet();
+                    return "step-" + arguments.path("step").asInt();
+                });
+        AtomicInteger modelCalls = new AtomicInteger();
+        ChatModel model = (messages, definitions) -> {
+            int call = modelCalls.incrementAndGet();
+            if (call <= 5) {
+                return new ModelResponse(null, List.of(new ToolCall("lookup-" + call, "lookup_step",
+                        JsonNodeFactory.instance.objectNode().put("step", call))), "tool_calls");
+            }
+            return new ModelResponse("completed long task", List.of(), "stop");
+        };
+        AgentExecutionOptions options = new AgentExecutionOptions(null, AgentMode.CHAT, "", 2,
+                Set.of("lookup_step"), null, 20, 300, 4, Map.of(), ApprovalMode.FULL_ACCESS);
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 2);
+        try {
+            AgentRunResult result = loop.runDetailed("finish all steps", null, List.of(), options);
+            assertEquals("completed long task", result.answer());
+            assertEquals(5, executions.get());
+            assertEquals(6, modelCalls.get());
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
+    void identicalImmediateToolCallReusesResultAndLetsModelContinue() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger executions = new AtomicInteger();
+        tools.register(new ToolDefinition("weather", "Return a weather forecast.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+                    executions.incrementAndGet();
+                    return "tomorrow: snow";
+                });
+        AtomicInteger modelCalls = new AtomicInteger();
+        ChatModel model = (messages, definitions) -> {
+            int call = modelCalls.incrementAndGet();
+            if (call <= 2) {
+                return new ModelResponse(null, List.of(new ToolCall("weather-" + call, "weather",
+                        JsonNodeFactory.instance.objectNode().put("city", "咸阳"))), "tool_calls");
+            }
+            return new ModelResponse("weather received; route next", List.of(), "stop");
+        };
+        AgentExecutionOptions options = new AgentExecutionOptions(null, AgentMode.CHAT, "", 20,
+                Set.of("weather"), null, 20, 300, 4, Map.of(), ApprovalMode.FULL_ACCESS);
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 20);
+        try {
+            AgentRunResult result = loop.runDetailed("weather route", null, List.of(), options);
+            assertEquals("weather received; route next", result.answer());
+            assertEquals(1, executions.get());
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
+    void repeatedIdenticalToolCallsWithoutProgressAreStopped() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger executions = new AtomicInteger();
+        tools.register(new ToolDefinition("weather", "Return a weather forecast.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+                    executions.incrementAndGet();
+                    return "tomorrow: snow";
+                });
+        ChatModel model = (messages, definitions) -> new ModelResponse(null,
+                List.of(new ToolCall("weather-" + System.nanoTime(), "weather",
+                        JsonNodeFactory.instance.objectNode().put("city", "咸阳"))), "tool_calls");
+        AgentExecutionOptions options = new AgentExecutionOptions(null, AgentMode.CHAT, "", 20,
+                Set.of("weather"), null, 20, 300, 4, Map.of(), ApprovalMode.FULL_ACCESS);
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 20);
+        try {
+            assertThrows(AgentBudgetExceededException.class,
+                    () -> loop.runDetailed("weather route", null, List.of(), options));
+            assertEquals(1, executions.get());
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
+    void fullAccessExecutesApprovalRequiredToolWithoutPausing() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger executions = new AtomicInteger();
+        tools.register(new ToolDefinition("approval_tool", "Approval tool.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+            executions.incrementAndGet();
+            return "tool-result";
+        });
+        tools.setApprovalRequired("approval_tool", true);
+        ChatModel model = new ChatModel() {
+            private int calls;
+
+            @Override
+            public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                return calls++ == 0
+                        ? new ModelResponse(null, List.of(new ToolCall("approval-1", "approval_tool",
+                                JsonNodeFactory.instance.objectNode())), "tool_calls")
+                        : new ModelResponse("done", List.of(), "stop");
+            }
+        };
+        AgentExecutionOptions options = new AgentExecutionOptions(null, AgentMode.EXECUTION, "", 2,
+                Set.of("approval_tool"), null, 4, 300, 4, Map.of(), ApprovalMode.FULL_ACCESS);
+
+        AgentRunResult result = AgentTestSupport.loop(model, tools, 2)
+                .runDetailed("hello", null, List.of(), options);
+
+        assertEquals("done", result.answer());
+        assertEquals(1, executions.get());
+        assertEquals(null, result.pendingApproval());
     }
 
     @Test
@@ -337,8 +504,12 @@ class AgentLoopTest {
     }
 
     @Test
-    void planningModeDoesNotExposeToolsToTheModel() throws Exception {
+    void planningModeOnlyExposesReadOnlyInspectionTools() throws Exception {
         ToolRegistry tools = new ToolRegistry();
+        tools.register(new ToolDefinition("workspace_read_file", "Read a file.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> "file");
+        tools.register(new ToolDefinition("workspace_write_file", "Write a file.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> "written");
         tools.register(new ToolDefinition("demo_echo", "Echo a value.",
                 JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> "tool-result");
         List<Integer> definitionCounts = new ArrayList<>();
@@ -346,6 +517,7 @@ class AgentLoopTest {
             @Override
             public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
                 definitionCounts.add(definitions.size());
+                assertEquals(List.of("workspace_read_file"), definitions.stream().map(ToolDefinition::name).toList());
                 return new ModelResponse("1. Plan\n2. Verify", List.of(), "stop");
             }
         };
@@ -357,7 +529,7 @@ class AgentLoopTest {
                 .runDetailed("plan this", null, List.of(), null, null, null);
 
         assertEquals("1. Plan\n2. Verify", result.answer());
-        assertEquals(List.of(0), definitionCounts);
+        assertEquals(List.of(1), definitionCounts);
     }
 
     @Test
@@ -468,6 +640,180 @@ class AgentLoopTest {
         assertEquals(2, result.conversationMessages().size());
         assertEquals(ChatMessage.Role.TOOL, result.conversationMessages().get(0).role());
         assertEquals(ChatMessage.Role.ASSISTANT, result.conversationMessages().get(1).role());
+    }
+
+    @Test
+    void approvalPreservesAndExecutesRemainingCallsFromSameModelTurn() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger firstExecutions = new AtomicInteger();
+        AtomicInteger secondExecutions = new AtomicInteger();
+        tools.register(new ToolDefinition("needs_approval", "Needs approval.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+                    firstExecutions.incrementAndGet();
+                    return "first-result";
+                });
+        tools.setApprovalRequired("needs_approval", true);
+        tools.register(new ToolDefinition("runs_after_approval", "Runs after approval.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+                    secondExecutions.incrementAndGet();
+                    return "second-result";
+                });
+        ChatModel model = new ChatModel() {
+            private int calls;
+
+            @Override
+            public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                calls++;
+                if (calls == 1) {
+                    return new ModelResponse("plan then tools", List.of(
+                            new ToolCall("approval-first", "needs_approval", JsonNodeFactory.instance.objectNode()),
+                            new ToolCall("after-approval", "runs_after_approval", JsonNodeFactory.instance.objectNode())),
+                            "tool_calls");
+                }
+                return new ModelResponse("all tools complete", List.of(), "stop");
+            }
+        };
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 20);
+        try {
+            AgentRunResult pending = loop.runDetailed("run both tools", null, List.of());
+            assertNotNull(pending.pendingApproval());
+            assertEquals(0, firstExecutions.get());
+            assertEquals(0, secondExecutions.get());
+
+            AgentRunResult result = loop.resumeApproval(pending.runId(), true);
+            assertEquals("all tools complete", result.answer());
+            assertEquals(1, firstExecutions.get());
+            assertEquals(1, secondExecutions.get());
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
+    void streamingApprovalResumesAndForwardsModelAndToolEvents() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        tools.register(new ToolDefinition("stream_approval_tool", "Approval stream tool.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> "approved-stream-result");
+        tools.setApprovalRequired("stream_approval_tool", true);
+        ChatModel model = new ChatModel() {
+            private int calls;
+
+            @Override
+            public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                calls++;
+                if (calls == 1) {
+                    return new ModelResponse(null, List.of(new ToolCall("stream-approval-1",
+                            "stream_approval_tool", JsonNodeFactory.instance.objectNode())), "tool_calls");
+                }
+                return new ModelResponse("not used", List.of(), "stop");
+            }
+
+            @Override
+            public ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> definitions,
+                                        String apiKey, ModelStreamListener listener) {
+                listener.onReasoning("check result ");
+                listener.onText("approved result received");
+                return new ModelResponse("approved result received", List.of(), "stop");
+            }
+        };
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 2);
+        try {
+            AgentRunResult pending = loop.runDetailed("approve and stream", null, List.of());
+            assertNotNull(pending.pendingApproval());
+            List<String> events = new ArrayList<>();
+            AgentRunResult result = loop.resumeApprovalStreaming(pending.runId(), true, null,
+                    new AgentStreamListener() {
+                        @Override public void onText(String delta) { events.add("text:" + delta); }
+                        @Override public void onReasoning(String delta) { events.add("reasoning:" + delta); }
+                        @Override public void onToolCall(ToolCall call) { events.add("tool:" + call.name()); }
+                        @Override public void onToolResult(AgentTraceEvent event) {
+                            events.add("result:" + event.result());
+                        }
+                    });
+            assertEquals("approved result received", result.answer());
+            assertTrue(events.contains("result:approved-stream-result"));
+            assertTrue(events.contains("reasoning:check result "));
+            assertTrue(events.contains("text:approved result received"));
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
+    void passesReasoningEffortToStreamingModel() throws Exception {
+        List<String> efforts = new ArrayList<>();
+        ChatModel model = new ChatModel() {
+            @Override public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                throw new AssertionError("expected streaming");
+            }
+            @Override public ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> definitions,
+                                                  String apiKey, String modelId, String effort, ModelStreamListener listener) {
+                efforts.add(effort);
+                listener.onText("done");
+                return new ModelResponse("done", List.of(), "stop");
+            }
+        };
+        AgentLoop loop = AgentTestSupport.loop(model, new ToolRegistry(), 2);
+        try {
+            AgentRunResult result = loop.runStreaming("test", null, List.of(), null, null, null,
+                    null, null, AgentRunContext.standalone(), ApprovalMode.REQUEST_APPROVAL, "medium",
+                    new AgentStreamListener() {
+                        @Override public void onText(String delta) { }
+                        @Override public void onToolCall(ToolCall call) { }
+                        @Override public void onToolResult(AgentTraceEvent result) { }
+                    });
+            assertEquals("done", result.answer());
+            assertEquals(List.of("medium"), efforts);
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
+    void reasoningEffortSurvivesApprovalAndRestart() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        tools.register(new ToolDefinition("reasoning_approval", "Approval tool.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> "approved");
+        tools.setApprovalRequired("reasoning_approval", true);
+        RunManager runs = new RunManager(new InMemoryRunStore());
+        InMemoryAgentContinuationStore continuations = new InMemoryAgentContinuationStore();
+        List<String> efforts = new ArrayList<>();
+        ChatModel firstModel = new ChatModel() {
+            @Override public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                throw new AssertionError("reasoning effort was not propagated");
+            }
+            @Override public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions,
+                                                     String apiKey, String modelId, String effort) {
+                efforts.add(effort);
+                return new ModelResponse(null, List.of(new ToolCall("reasoning-call", "reasoning_approval",
+                        JsonNodeFactory.instance.objectNode())), "tool_calls");
+            }
+        };
+        AgentLoop first = AgentTestSupport.loop(firstModel, tools, null, null, null, runs,
+                continuations, new ObjectMapper(), 2);
+        AgentRunResult pending = first.runDetailed("test", null, List.of(), null, null, null,
+                null, null, AgentRunContext.standalone(), ApprovalMode.REQUEST_APPROVAL, "high");
+        assertNotNull(pending.pendingApproval());
+        first.close();
+
+        ChatModel secondModel = new ChatModel() {
+            @Override public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                throw new AssertionError("reasoning effort was not restored");
+            }
+            @Override public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions,
+                                                     String apiKey, String modelId, String effort) {
+                efforts.add(effort);
+                return new ModelResponse("done", List.of(), "stop");
+            }
+        };
+        AgentLoop second = AgentTestSupport.loop(secondModel, tools, null, null, null, runs,
+                continuations, new ObjectMapper(), 2);
+        try {
+            assertEquals("done", second.resumeApproval(pending.runId(), true).answer());
+            assertEquals(List.of("high", "high"), efforts);
+        } finally {
+            second.close();
+        }
     }
 
     @Test

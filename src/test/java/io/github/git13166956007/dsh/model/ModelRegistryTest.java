@@ -60,10 +60,27 @@ class ModelRegistryTest {
         SecretCipher cipher = new SecretCipher("local-master-key");
         String encrypted = cipher.encrypt("api-key-value");
 
-        assertTrue(encrypted.startsWith("enc:v1:"));
+        assertTrue(encrypted.startsWith("enc:v2:"));
         assertTrue(!encrypted.contains("api-key-value"));
         assertEquals("api-key-value", cipher.decrypt(encrypted));
         assertEquals("legacy-plain", cipher.decrypt("legacy-plain"));
+    }
+
+    @Test
+    void rotatesMasterKeysAndStillReadsLegacyCiphertext() {
+        SecretCipher legacy = new SecretCipher("old-master-key");
+        String v2Cipher = legacy.encrypt("api-key-value");
+        String legacyCipher = v2Cipher.replaceFirst("^enc:v2:", "enc:v1:");
+
+        SecretCipher rotated = new SecretCipher("new-master-key", "old-master-key");
+        assertEquals("api-key-value", rotated.decrypt(legacyCipher));
+        String reencrypted = rotated.encrypt("api-key-value");
+        assertTrue(reencrypted.startsWith("enc:v2:"));
+        assertTrue(!reencrypted.contains("api-key-value"));
+        assertEquals("api-key-value", rotated.decrypt(reencrypted));
+
+        SecretCipher withoutPrevious = new SecretCipher("new-master-key");
+        assertThrows(IllegalStateException.class, () -> withoutPrevious.decrypt(legacyCipher));
     }
 
     @Test

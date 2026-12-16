@@ -47,7 +47,8 @@ class ModelRouterTest {
             registry.update(profile.id(), new ObjectMapper().readTree(
                     "{\"inputPricePerMillionTokens\":0.27,\"outputPricePerMillionTokens\":1.10}"));
 
-            ModelResponse result = new ModelRouter(registry, new ObjectMapper()).complete(
+            ModelRouter router = new ModelRouter(registry, new ObjectMapper());
+            ModelResponse result = router.complete(
                     List.of(ChatMessage.user("ping")), List.of(), "request-key", profile.id());
 
             assertEquals("pong", result.content());
@@ -69,6 +70,49 @@ class ModelRouterTest {
             org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"presence_penalty\":0.2"));
             org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"reasoning_effort\":\"high\""));
             org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"response_format\":{\"type\":\"text\"}"));
+
+            router.complete(List.of(ChatMessage.user("ping")), List.of(), "request-key", profile.id(), "low");
+            org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"reasoning_effort\":\"low\""));
+            org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"response_format\":{\"type\":\"text\"}"));
+            router.stream(List.of(ChatMessage.user("ping")), List.of(), "request-key", profile.id(), "medium", delta -> {});
+            org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"reasoning_effort\":\"medium\""));
+            org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"stream\":true"));
+            assertEquals("{\"reasoning_effort\":\"high\",\"response_format\":{\"type\":\"text\"}}",
+                    registry.find(profile.id()).requestOptionsJson());
+            router.complete(List.of(ChatMessage.user("ping")), List.of(), "request-key", profile.id());
+            org.junit.jupiter.api.Assertions.assertTrue(requestBody.get().contains("\"reasoning_effort\":\"high\""));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void appliesDeepSeekThinkingAndReasoningEffortPerRequest() throws Exception {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] response = "{\"choices\":[{\"message\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            ModelRegistry registry = new ModelRegistry(new InMemoryModelProfileStore(), base, "deepseek", "fallback", "key", "", 0);
+            ModelProfile profile = registry.create("DeepSeek", "deepseek", base, "deepseek-v4-flash", "key", "", 0,
+                    true, false, true, true, false, 32768, null, null, null, null, null, 120,
+                    "{\"reasoning_effort\":\"high\",\"thinking\":{\"type\":\"disabled\"}}");
+            ModelRouter router = new ModelRouter(registry, new ObjectMapper());
+            ObjectMapper mapper = new ObjectMapper();
+            router.complete(List.of(ChatMessage.user("ping")), List.of(), null, profile.id(), "max");
+            assertEquals("max", mapper.readTree(requestBody.get()).path("reasoning_effort").asString());
+            assertEquals("enabled", mapper.readTree(requestBody.get()).path("thinking").path("type").asString());
+            router.complete(List.of(ChatMessage.user("ping")), List.of(), null, profile.id(), "none");
+            assertEquals("disabled", mapper.readTree(requestBody.get()).path("thinking").path("type").asString());
+            assertEquals(false, mapper.readTree(requestBody.get()).has("reasoning_effort"));
+            assertEquals("{\"reasoning_effort\":\"high\",\"thinking\":{\"type\":\"disabled\"}}", registry.find(profile.id()).requestOptionsJson());
         } finally {
             server.stop(0);
         }

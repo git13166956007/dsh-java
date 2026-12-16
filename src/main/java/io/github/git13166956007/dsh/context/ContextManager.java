@@ -216,7 +216,9 @@ public final class ContextManager {
             tokens += summaryTokens;
             if (summary.coveredMessageCount() > 0) truncated = true;
         }
-        return new ContextWindow(selected, tokens, contextTokens, truncated);
+        List<ChatMessage> normalized = ChatMessage.normalizeForModel(selected);
+        if (normalized.size() != selected.size()) truncated = true;
+        return new ContextWindow(normalized, effectiveTokenizer.count(normalized), contextTokens, truncated);
     }
 
     public void append(String conversationId, ChatMessage message) throws Exception {

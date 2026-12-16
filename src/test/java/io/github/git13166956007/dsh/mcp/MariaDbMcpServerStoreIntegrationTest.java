@@ -50,7 +50,7 @@ class MariaDbMcpServerStoreIntegrationTest {
                     String encrypted = rows.getString("query_params_json");
                     assertNotNull(encrypted);
                     assertFalse(encrypted.contains(secret));
-                    assertEquals(true, encrypted.contains("enc:v1:"));
+                    assertEquals(true, encrypted.contains("enc:v2:"));
                 }
             }
 

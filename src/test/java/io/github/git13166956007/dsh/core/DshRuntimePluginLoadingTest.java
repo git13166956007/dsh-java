@@ -73,6 +73,55 @@ class DshRuntimePluginLoadingTest {
         runtime.close();
     }
 
+    @Test
+    void loadsManifestPluginLazilyAndValidatesManifestMetadata() throws Exception {
+        Path directory = Files.createTempDirectory("dsh-plugins-manifest");
+        writeManifestJar(directory.resolve("manifest-demo.jar"), ManifestPlugin.class.getName(), """
+                DSH-Plugin-Id: manifest-demo
+                DSH-Plugin-Version: 1.2.0
+                DSH-Plugin-Class: %s
+                """.formatted(ManifestPlugin.class.getName()));
+        ManifestPlugin.instantiations.set(0);
+
+        DshRuntime runtime = new DshRuntime();
+        runtime.start();
+        assertEquals(java.util.List.of("manifest-demo"), runtime.loadPlugins(directory));
+        assertEquals("1.2.0", runtime.pluginInfo().get(0).version());
+        runtime.close();
+    }
+
+    @Test
+    void rejectsManifestImplementationMismatch() throws Exception {
+        Path directory = Files.createTempDirectory("dsh-plugins-manifest-mismatch");
+        writeManifestJar(directory.resolve("mismatch.jar"), ManifestPlugin.class.getName(), """
+                DSH-Plugin-Id: mismatch
+                DSH-Plugin-Version: 2.0.0
+                DSH-Plugin-Class: %s
+                """.formatted(ManifestPlugin.class.getName()));
+
+        DshRuntime runtime = new DshRuntime();
+        runtime.start();
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> runtime.loadPlugins(directory));
+        assertEquals(java.util.List.of(), runtime.pluginIds());
+        runtime.close();
+    }
+
+    @Test
+    void rejectsUnpinnedPluginJarWhenAllowlistExists() throws Exception {
+        Path directory = Files.createTempDirectory("dsh-plugins-pinned");
+        writeServiceJar(directory.resolve("pinned-demo.jar"), DemoPlugin.class);
+        Files.writeString(directory.resolve("plugins.sha256"),
+                "# test allowlist\nnot-a-real-hash  pinned-demo.jar\n");
+
+        DshRuntime runtime = new DshRuntime();
+        runtime.start();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> runtime.loadPlugins(directory));
+        assertEquals(java.util.List.of(), runtime.pluginIds());
+        runtime.close();
+    }
+
     private static void writeServiceJar(Path jar, Class<?> plugin) throws Exception {
         try (OutputStream output = Files.newOutputStream(jar);
              JarOutputStream archive = new JarOutputStream(output)) {
@@ -82,10 +131,44 @@ class DshRuntimePluginLoadingTest {
         }
     }
 
+    private static void writeManifestJar(Path jar, String implementation, String manifest) throws Exception {
+        try (OutputStream output = Files.newOutputStream(jar);
+             JarOutputStream archive = new JarOutputStream(output)) {
+            Path pluginClass = Path.of("build/classes/java/test", implementation.replace('.', '/')
+                    + ".class");
+            if (Files.exists(pluginClass)) {
+                archive.putNextEntry(new JarEntry(implementation.replace('.', '/') + ".class"));
+                Files.copy(pluginClass, archive);
+                archive.closeEntry();
+            }
+            archive.putNextEntry(new JarEntry("META-INF/MANIFEST.MF"));
+            archive.write(manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            archive.closeEntry();
+        }
+    }
+
     public static final class DemoPlugin implements DshPlugin {
         @Override
         public String id() {
             return "jar-demo";
+        }
+
+        @Override
+        public void start(PluginContext context) {
+        }
+    }
+
+    public static final class ManifestPlugin implements DshPlugin {
+        private static final AtomicInteger instantiations = new AtomicInteger();
+
+        @Override
+        public String id() {
+            return "manifest-demo";
+        }
+
+        @Override
+        public String version() {
+            return "1.2.0";
         }
 
         @Override

@@ -8,4 +8,8 @@ public interface ModelProfileStore {
     void save(ModelProfileData profile) throws Exception;
 
     void delete(String id) throws Exception;
+
+    /** Binds subsequent store operations to a tenant. Default store ignores it. */
+    default void setTenant(String tenantId) {
+    }
 }

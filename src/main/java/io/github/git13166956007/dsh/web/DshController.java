@@ -2,6 +2,8 @@ package io.github.git13166956007.dsh.web;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Set;
 import java.nio.file.Path;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -21,6 +23,9 @@ import io.github.git13166956007.dsh.agent.AgentRunResult;
 import io.github.git13166956007.dsh.agent.ChatMessage;
 import io.github.git13166956007.dsh.agent.ChatModel;
 import io.github.git13166956007.dsh.agent.ToolCall;
+import io.github.git13166956007.dsh.security.ApprovalMode;
+import io.github.git13166956007.dsh.security.AuditLogger;
+import io.github.git13166956007.dsh.security.SecurityContext;
 import io.github.git13166956007.dsh.context.ContextManager;
 import io.github.git13166956007.dsh.context.ContextRequest;
 import io.github.git13166956007.dsh.context.ContextSnapshot;
@@ -53,6 +58,13 @@ import io.github.git13166956007.dsh.model.ModelCatalogEntry;
 import io.github.git13166956007.dsh.plan.Plan;
 import io.github.git13166956007.dsh.plan.AdaptivePlanService;
 import io.github.git13166956007.dsh.plan.PlanExecutor;
+import io.github.git13166956007.dsh.team.TeamManager;
+import io.github.git13166956007.dsh.team.TeamDefinition;
+import io.github.git13166956007.dsh.team.TeamTask;
+import io.github.git13166956007.dsh.team.TeamTaskBoard;
+import io.github.git13166956007.dsh.team.TeamMailbox;
+import io.github.git13166956007.dsh.observability.RunMetrics;
+import io.github.git13166956007.dsh.observability.TraceContext;
 import io.github.git13166956007.dsh.plan.PlanRegistry;
 import io.github.git13166956007.dsh.tool.ToolInfo;
 import io.github.git13166956007.dsh.tool.ToolRegistry;
@@ -71,6 +83,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -100,10 +113,13 @@ public final class DshController {
     private final RunManager runManager;
     private final ChatModel chatModel;
     private final ObjectMapper objectMapper;
+    private final AuditLogger auditLogger;
     private final Path pluginDirectory;
     private final boolean persistenceEnabled;
     private final boolean memoryAutoExtractEnabled;
     private final int memoryAutoExtractMaxRecords;
+    private final TeamManager teamManager;
+    private final RunMetrics runMetrics;
 
     public DshController(DshRuntime runtime, AgentLoop agentLoop, ContextManager contextManager,
                          ToolRegistry toolRegistry, McpServerRegistry mcpServerRegistry,
@@ -113,8 +129,9 @@ public final class DshController {
                          PlanRegistry planRegistry, PlanExecutor planExecutor,
                          SubAgentProfileRegistry subAgentProfileRegistry, SubAgentRunner subAgentRunner,
                          SubAgentSessionManager subAgentSessionManager, AdaptivePlanService adaptivePlanService,
-                         MemoryManager memoryManager, RunManager runManager, ChatModel chatModel,
-                         ObjectMapper objectMapper, org.springframework.core.env.Environment environment) {
+                         MemoryManager memoryManager, RunManager runManager, RunMetrics runMetrics, TeamManager teamManager, ChatModel chatModel,
+                         ObjectMapper objectMapper, AuditLogger auditLogger,
+                         org.springframework.core.env.Environment environment) {
         this.runtime = runtime;
         this.agentLoop = agentLoop;
         this.contextManager = contextManager;
@@ -135,10 +152,13 @@ public final class DshController {
         this.runManager = runManager;
         this.chatModel = chatModel;
         this.objectMapper = objectMapper;
+        this.auditLogger = auditLogger;
         this.pluginDirectory = Path.of(environment.getProperty("dsh.plugins.directory", "plugins"));
         this.persistenceEnabled = Boolean.parseBoolean(environment.getProperty("dsh.persistence.enabled", "true"));
         this.memoryAutoExtractEnabled = Boolean.parseBoolean(environment.getProperty("dsh.memory.auto-extract.enabled", "false"));
         this.memoryAutoExtractMaxRecords = Integer.parseInt(environment.getProperty("dsh.memory.auto-extract.max-records", "3"));
+        this.runMetrics = runMetrics;
+        this.teamManager = teamManager;
     }
 
     @GetMapping("/health")
@@ -150,6 +170,24 @@ public final class DshController {
         result.put("pluginCount", runtime.pluginCount());
         result.put("plugins", runtime.pluginIds());
         return result;
+    }
+
+    @GetMapping("/metrics")
+    public Map<String, Object> metrics() {
+        return runMetrics.snapshot();
+    }
+
+    @GetMapping("/audit")
+    public java.util.List<io.github.git13166956007.dsh.security.AuditEvent> audit() {
+        io.github.git13166956007.dsh.security.Principal principal =
+                io.github.git13166956007.dsh.security.SecurityContext.get();
+        if (principal != null && !principal.hasRole("admin")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "admin role required");
+        }
+        if (principal == null) {
+            return auditLogger.recentForTenant("default");
+        }
+        return auditLogger.recentForTenant(principal.tenantId());
     }
 
     @GetMapping("/plugins")
@@ -166,8 +204,10 @@ public final class DshController {
     public java.util.List<String> loadPlugins() {
         try {
             runtime.loadPlugins(pluginDirectory);
+            auditLogger.logAllowed(SecurityContext.get(), "PLUGIN_LOAD", "plugin", null, pluginDirectory.toString());
             return runtime.pluginIds();
         } catch (Exception exception) {
+            auditLogger.logDenied(SecurityContext.get(), "PLUGIN_LOAD", "plugin", null, exception.getMessage());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, exception.getMessage(), exception);
         }
     }
@@ -176,15 +216,24 @@ public final class DshController {
     public java.util.List<String> reloadPlugins() {
         try {
             runtime.reloadPlugins(pluginDirectory);
+            auditLogger.logAllowed(SecurityContext.get(), "PLUGIN_RELOAD", "plugin", null, pluginDirectory.toString());
             return runtime.pluginIds();
         } catch (Exception exception) {
+            auditLogger.logDenied(SecurityContext.get(), "PLUGIN_RELOAD", "plugin", null, exception.getMessage());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, exception.getMessage(), exception);
         }
     }
 
     @PostMapping("/plugins/unload")
     public java.util.List<String> unloadPlugins() {
-        return runtime.unloadPlugins();
+        try {
+            var result = runtime.unloadPlugins();
+            auditLogger.logAllowed(SecurityContext.get(), "PLUGIN_UNLOAD", "plugin", null, "all dynamic plugins");
+            return result;
+        } catch (Exception exception) {
+            auditLogger.logDenied(SecurityContext.get(), "PLUGIN_UNLOAD", "plugin", null, exception.getMessage());
+            throw exception;
+        }
     }
 
     @GetMapping("/tools")
@@ -216,15 +265,35 @@ public final class DshController {
 
     @PatchMapping("/tools/{name}")
     public ToolInfo updateTool(@PathVariable String name, @RequestBody ToolUpdateRequest request) {
-        if (request == null || (request.enabled() == null && request.approvalRequired() == null)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "enabled or approvalRequired must be provided");
+        if (request == null || (request.description() == null && request.parameters() == null && request.result() == null
+                && request.enabled() == null && request.approvalRequired() == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "tool patch must not be empty");
         }
-        boolean found = request.enabled() == null || toolRegistry.setEnabled(name, request.enabled());
-        found = request.approvalRequired() == null || toolRegistry.setApprovalRequired(name, request.approvalRequired());
-        if (!found) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown tool: " + name);
+        try {
+            boolean metadataUpdate = request.description() != null || request.parameters() != null || request.result() != null;
+            boolean found = metadataUpdate
+                    ? toolRegistry.updateCustom(name, request.description(),
+                            request.parameters() == null ? null
+                                    : request.parameters().isObject() ? (ObjectNode) request.parameters() : null,
+                            request.result(), request.enabled(), request.approvalRequired())
+                    : true;
+            if (!found) {
+                var existing = toolRegistry.list().stream().filter(tool -> tool.name().equals(name)).findFirst();
+                if (existing.isEmpty()) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown tool: " + name);
+                }
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "only custom tools can be edited");
+            }
+            if (!metadataUpdate) {
+                found = request.enabled() == null || toolRegistry.setEnabled(name, request.enabled());
+                found = found && (request.approvalRequired() == null
+                        || toolRegistry.setApprovalRequired(name, request.approvalRequired()));
+            }
+            if (!found) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown tool: " + name);
+            return toolRegistry.list().stream().filter(tool -> tool.name().equals(name)).findFirst().orElseThrow();
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
         }
-        return toolRegistry.list().stream().filter(tool -> tool.name().equals(name)).findFirst().orElseThrow();
     }
 
     @DeleteMapping("/tools/{name}")
@@ -243,10 +312,13 @@ public final class DshController {
     @PostMapping("/mcp/servers")
     public McpServerInfo createMcpServer(@RequestBody McpServerRequest request) {
         try {
-            return mcpServerRegistry.create(request.name(), request.transport(), request.endpoint(),
+            McpServerInfo created = mcpServerRegistry.create(request.name(), request.transport(), request.endpoint(),
                     request.command(), request.arguments(), request.credentialRef(), request.headers(), request.environment(),
                     request.approvalRequired());
+            auditLogger.logAllowed(SecurityContext.get(), "MCP_SERVER_CREATE", "mcp_server", created.id(), request.name());
+            return created;
         } catch (IllegalArgumentException exception) {
+            auditLogger.logDenied(SecurityContext.get(), "MCP_SERVER_CREATE", "mcp_server", null, exception.getMessage());
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
         }
     }
@@ -273,6 +345,7 @@ public final class DshController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown MCP server: " + id);
         }
         mcpClientManager.remove(id);
+        auditLogger.logAllowed(SecurityContext.get(), "MCP_SERVER_DELETE", "mcp_server", id, null);
     }
 
     @GetMapping("/mcp/servers/{id}/resources")
@@ -560,6 +633,7 @@ public final class DshController {
     public void deleteModel(@PathVariable String id) {
         try {
             if (!modelRegistry.delete(id)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown model: " + id);
+            auditLogger.logAllowed(SecurityContext.get(), "MODEL_DELETE", "model", id, null);
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
         } catch (IllegalStateException exception) {
@@ -962,12 +1036,22 @@ public final class DshController {
     }
 
     @GetMapping(value = "/runs/{id}/events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter runEventsStream(@PathVariable String id) throws Exception {
+    public SseEmitter runEventsStream(@PathVariable String id,
+                                      @RequestParam(required = false) Long after,
+                                      @RequestHeader(value = "Last-Event-ID", required = false) Long lastEventId)
+            throws Exception {
         Run run = runManager.find(id);
         if (run == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown run: " + id);
 
-        SseEmitter emitter = new SseEmitter(180_000L);
-        AutoCloseable subscription = runManager.subscribe(id, event -> send(emitter, "run_event", event));
+        SseEmitter emitter = new SseEmitter(0L);
+        long cursor = after != null ? after : lastEventId != null ? lastEventId : Long.MIN_VALUE;
+        java.util.concurrent.atomic.AtomicLong sentCursor =
+                new java.util.concurrent.atomic.AtomicLong(cursor);
+        AutoCloseable subscription = runManager.subscribe(id, event -> {
+            if (event.id() <= sentCursor.get()) return;
+            sentCursor.accumulateAndGet(event.id(), Math::max);
+            send(emitter, "run_event", Map.of("id", event.id(), "event", event));
+        });
         Runnable cleanup = () -> {
             try {
                 subscription.close();
@@ -977,7 +1061,11 @@ public final class DshController {
         emitter.onCompletion(cleanup);
         emitter.onTimeout(cleanup);
         emitter.onError(ignored -> cleanup.run());
-        for (RunEvent event : runManager.events(id)) send(emitter, "run_event", event);
+        for (RunEvent event : runManager.eventsAfter(id, cursor)) {
+            if (event.id() <= sentCursor.get()) continue;
+            sentCursor.accumulateAndGet(event.id(), Math::max);
+            send(emitter, "run_event", Map.of("id", event.id(), "event", event));
+        }
         if (run.status().terminal()) emitter.complete();
         return emitter;
     }
@@ -1004,6 +1092,63 @@ public final class DshController {
                     && !runManager.find(id).status().terminal()) runManager.cancel(id);
         }
         return runManager.find(id);
+    }
+
+    @PostMapping("/runs/{id}/steer")
+    public Map<String, Object> steerRun(@PathVariable String id, @RequestBody Map<String, String> request) throws Exception {
+        String message = request == null ? null : request.get("message");
+        if (message == null || message.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "message must not be blank");
+        }
+        Run run = runManager.find(id);
+        if (run == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown run: " + id);
+        boolean accepted = agentLoop.steer(id, message.trim());
+        if (!accepted) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "run is not in a steerable state: " + id);
+        }
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("runId", id);
+        result.put("accepted", true);
+        result.put("state", agentLoop.runState(id).name());
+        return result;
+    }
+
+    @GetMapping("/runs/{id}/turns")
+    public Map<String, Object> runTurns(@PathVariable String id) {
+        java.util.List<io.github.git13166956007.dsh.agent.AgentTurn> turns = agentLoop.runTurnHistory(id);
+        if (turns.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "no turns recorded for run: " + id);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("runId", id);
+        result.put("totalTurns", turns.size());
+        java.util.List<Map<String, Object>> turnList = new java.util.ArrayList<>();
+        for (io.github.git13166956007.dsh.agent.AgentTurn t : turns) {
+            Map<String, Object> tm = new LinkedHashMap<>();
+            tm.put("turnNumber", t.turnNumber());
+            tm.put("status", t.status().name());
+            tm.put("attempts", t.attempts().size());
+            tm.put("steps", t.steps().size());
+            turnList.add(tm);
+        }
+        result.put("turns", turnList);
+        return result;
+    }
+
+    @GetMapping("/runs/{id}/state")
+    public Map<String, Object> runState(@PathVariable String id) {
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("runId", id);
+        result.put("state", agentLoop.runState(id).name());
+        return result;
+    }
+
+    @GetMapping("/runs/{id}/approval/pending")
+    public io.github.git13166956007.dsh.agent.PendingToolApproval pendingApproval(
+            @PathVariable String id) throws Exception {
+        Run run = runManager.find(id);
+        if (run == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown run: " + id);
+        io.github.git13166956007.dsh.agent.PendingToolApproval approval = agentLoop.pendingApproval(id);
+        if (approval == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "run is not awaiting approval: " + id);
+        return approval;
     }
 
     @PostMapping("/runs/{id}/approval")
@@ -1035,6 +1180,72 @@ public final class DshController {
             subAgentSessionManager.onApprovalFailure(id);
             throw exception;
         }
+    }
+
+    @PostMapping(value = "/runs/{id}/approval/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> streamApproval(@PathVariable String id, @RequestBody ApprovalRequest request)
+            throws Exception {
+        if (request == null || request.approved() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "approved must be provided");
+        }
+        Run run = runManager.find(id);
+        if (run == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown run: " + id);
+        if (run.status() != io.github.git13166956007.dsh.run.RunStatus.WAITING_APPROVAL) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "run is not awaiting approval: " + id);
+        }
+
+        SseEmitter emitter = new SseEmitter(0L);
+        emitter.onTimeout(emitter::complete);
+        io.github.git13166956007.dsh.security.Principal principal =
+                io.github.git13166956007.dsh.security.SecurityContext.get();
+        String tenant = io.github.git13166956007.dsh.security.TenantContext.get();
+        send(emitter, "ready", Map.of("status", "connected", "runId", id));
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            if (principal != null) io.github.git13166956007.dsh.security.SecurityContext.set(principal);
+            else io.github.git13166956007.dsh.security.TenantContext.set(tenant);
+            try {
+                AgentStreamListener listener = new AgentStreamListener() {
+                    @Override public void onText(String delta) { sendText(emitter, "delta", delta); }
+                    @Override public void onReasoning(String delta) { sendText(emitter, "reasoning_delta", delta); }
+                    @Override public void onToolCall(ToolCall call) {
+                        Map<String, Object> data = new LinkedHashMap<String, Object>();
+                        data.put("id", call.id());
+                        data.put("name", call.name());
+                        data.put("arguments", call.arguments());
+                        send(emitter, "tool_call", data);
+                    }
+                    @Override public void onToolResult(io.github.git13166956007.dsh.agent.AgentTraceEvent result) {
+                        send(emitter, "tool_result", result);
+                    }
+                };
+                AgentRunResult result = run.planId() == null
+                        ? agentLoop.resumeApprovalStreaming(id, request.approved(), request.apiKey(), listener)
+                        : planExecutor.resumeApproval(id, request.approved(), request.apiKey());
+                appendConversationMessages(run.conversationId(), result);
+                subAgentSessionManager.onApprovalResult(result);
+                subAgentRunner.releaseCompletedReservations();
+                if (result.pendingApproval() != null) {
+                    send(emitter, "approval_required", result.pendingApproval());
+                }
+                send(emitter, "done", new StreamResponse(run.conversationId(), result.answer(), result.trace(),
+                        result.turns(), result.runId(), result.pendingApproval()));
+                emitter.complete();
+            } catch (Exception exception) {
+                try {
+                    subAgentSessionManager.onApprovalFailure(id);
+                } catch (Exception ignored) {
+                }
+                send(emitter, "error", new ErrorResponse(exception.getMessage()));
+                emitter.complete();
+            } finally {
+                io.github.git13166956007.dsh.security.SecurityContext.clear();
+            }
+        });
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_EVENT_STREAM)
+                .header("Cache-Control", "no-cache, no-transform")
+                .header("X-Accel-Buffering", "no")
+                .body(emitter);
     }
 
     @GetMapping("/plans")
@@ -1088,6 +1299,8 @@ public final class DshController {
         }
         SseEmitter emitter = new SseEmitter(180_000L);
         java.util.concurrent.CompletableFuture.runAsync(() -> {
+            String tenant = io.github.git13166956007.dsh.security.TenantContext.get();
+            io.github.git13166956007.dsh.security.TenantContext.set(tenant);
             try {
                 send(emitter, "planning_started", Map.of("status", "started"));
                 Plan plan = adaptivePlanService.create(request.prompt(), request.apiKey(), request.agentId(), request.modelId(),
@@ -1165,6 +1378,8 @@ public final class DshController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "message must not be blank");
         }
         AgentMode mode = requestedMode(request.mode());
+        ApprovalMode approvalMode = requestedApprovalMode(request.permissionMode());
+        String reasoningEffort = requestedReasoningEffort(request.reasoningEffort());
         try {
             String conversationId = contextManager.open(request.conversationId(), request.message());
             compactConversationIfNeeded(conversationId, request);
@@ -1174,7 +1389,7 @@ public final class DshController {
             appendUserMessage(conversationId, request);
             AgentRunResult result = agentLoop.runDetailed(request.message(), request.apiKey(), history, request.modelId(),
                     request.agentId(), mode, "conversation", conversationId,
-                    io.github.git13166956007.dsh.agent.AgentRunContext.chat(conversationId, request.agentId()));
+                    io.github.git13166956007.dsh.agent.AgentRunContext.chat(conversationId, request.agentId()), approvalMode, reasoningEffort);
             appendConversationMessages(conversationId, result);
             if (result.pendingApproval() == null) {
                 extractMemories(conversationId, request, result.answer());
@@ -1199,6 +1414,8 @@ public final class DshController {
         String conversationId;
         java.util.List<ChatMessage> history;
         AgentMode mode = requestedMode(request.mode());
+        ApprovalMode approvalMode = requestedApprovalMode(request.permissionMode());
+        String reasoningEffort = requestedReasoningEffort(request.reasoningEffort());
         try {
             conversationId = contextManager.open(request.conversationId(), request.message());
             compactConversationIfNeeded(conversationId, request);
@@ -1212,23 +1429,26 @@ public final class DshController {
 
         SseEmitter emitter = new SseEmitter(180_000L);
         emitter.onTimeout(emitter::complete);
+        String tenant = io.github.git13166956007.dsh.security.TenantContext.get();
         String finalConversationId = conversationId;
         java.util.List<ChatMessage> finalHistory = history;
-        send(emitter, "ready", Map.of("status", "connected"));
+        send(emitter, "ready", Map.of("status", "connected", "conversationId", finalConversationId));
         java.util.concurrent.CompletableFuture.runAsync(() -> {
+            io.github.git13166956007.dsh.security.TenantContext.set(tenant);
             try {
                 AgentRunResult result = agentLoop.runStreaming(request.message(), request.apiKey(), finalHistory,
                         request.modelId(), request.agentId(), mode, "conversation", finalConversationId,
                         io.github.git13166956007.dsh.agent.AgentRunContext.chat(finalConversationId, request.agentId()),
+                        approvalMode, reasoningEffort,
                         new AgentStreamListener() {
                     @Override
                     public void onText(String delta) {
-                        send(emitter, "delta", delta);
+                        sendText(emitter, "delta", delta);
                     }
 
                     @Override
                     public void onReasoning(String delta) {
-                        send(emitter, "reasoning_delta", delta);
+                        sendText(emitter, "reasoning_delta", delta);
                     }
 
                     @Override
@@ -1274,6 +1494,19 @@ public final class DshController {
         }
     }
 
+    /**
+     * Stream text as a JSON string so SSE field whitespace and token-leading spaces cannot be
+     * confused. A raw text delta beginning with a space is otherwise indistinguishable from
+     * the optional whitespace after the SSE {@code data:} field separator.
+     */
+    private void sendText(SseEmitter emitter, String event, String text) {
+        try {
+            send(emitter, event, objectMapper.writeValueAsString(text == null ? "" : text));
+        } catch (Exception exception) {
+            emitter.completeWithError(exception);
+        }
+    }
+
     private void appendConversationMessages(String conversationId, AgentRunResult result) throws Exception {
         if (conversationId == null || result == null) return;
         for (int index = 0; index < result.conversationMessages().size(); index++) {
@@ -1315,6 +1548,23 @@ public final class DshController {
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
         }
+    }
+
+    private static ApprovalMode requestedApprovalMode(String value) {
+        try {
+            return ApprovalMode.parse(value);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+        }
+    }
+
+    private static String requestedReasoningEffort(String value) {
+        if (value == null || value.isBlank()) return null;
+        String normalized = value.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("none", "minimal", "low", "medium", "high", "xhigh", "max").contains(normalized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "unsupported reasoning effort: " + value);
+        }
+        return normalized;
     }
 
     private int modelContextWindow(String modelId, String agentId) {
@@ -1379,14 +1629,24 @@ public final class DshController {
     }
 
     public record ChatRequest(String message, String apiKey, String conversationId, String modelId,
-                              String agentId, String mode, String requestId) {
+                              String agentId, String mode, String requestId, String permissionMode, String reasoningEffort) {
+        public ChatRequest(String message, String apiKey, String conversationId, String modelId,
+                           String agentId, String mode, String requestId, String permissionMode) {
+            this(message, apiKey, conversationId, modelId, agentId, mode, requestId, permissionMode, null);
+        }
         public ChatRequest(String message, String apiKey, String conversationId, String modelId,
                            String agentId, String mode) {
-            this(message, apiKey, conversationId, modelId, agentId, mode, null);
+            this(message, apiKey, conversationId, modelId, agentId, mode, null, null, null);
+        }
+
+        public ChatRequest(String message, String apiKey, String conversationId, String modelId,
+                           String agentId, String mode, String requestId) {
+            this(message, apiKey, conversationId, modelId, agentId, mode, requestId, null, null);
         }
     }
 
-    public record ToolUpdateRequest(Boolean enabled, Boolean approvalRequired) {
+    public record ToolUpdateRequest(String description, tools.jackson.databind.JsonNode parameters,
+                                    String result, Boolean enabled, Boolean approvalRequired) {
     }
 
     public record SkillUpdateRequest(Boolean enabled) {
@@ -1508,6 +1768,105 @@ public final class DshController {
             this(approved, null);
         }
     }
+
+    // ── Team API ──────────────────────────────────────────────────────
+
+    @PostMapping("/teams")
+    public TeamDefinition createTeam(@RequestBody TeamCreateRequest request) {
+        if (request == null || request.name() == null || request.name().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "team name is required");
+        }
+        return teamManager.createTeam(
+                request.name().trim(),
+                request.description() == null ? "" : request.description(),
+                request.goal() == null ? "" : request.goal(),
+                request.memberProfileIds() == null ? List.of() : request.memberProfileIds(),
+                request.allowedToolNames() == null ? Set.of() : request.allowedToolNames(),
+                request.skillIds() == null ? Set.of() : request.skillIds(),
+                request.maxConcurrentTasks() == null ? 4 : Math.max(1, Math.min(16, request.maxConcurrentTasks())));
+    }
+
+    @GetMapping("/teams")
+    public java.util.List<TeamDefinition> listTeams() {
+        return teamManager.listAll();
+    }
+
+    @GetMapping("/teams/{teamId}")
+    public Map<String, Object> teamStatus(@PathVariable String teamId) {
+        return teamManager.status(teamId);
+    }
+
+    @PostMapping("/teams/{teamId}/tasks")
+    public TeamTask createTeamTask(@PathVariable String teamId, @RequestBody TeamTaskRequest request) {
+        if (request == null || request.title() == null || request.title().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "task title is required");
+        }
+        return teamManager.board(teamId).createTask(
+                request.title().trim(),
+                request.description() == null ? "" : request.description(),
+                request.priority() == null ? 50 : Math.max(0, Math.min(100, request.priority())),
+                request.dependsOnTaskId());
+    }
+
+    @GetMapping("/teams/{teamId}/tasks")
+    public java.util.List<TeamTask> listTeamTasks(@PathVariable String teamId) {
+        return teamManager.board(teamId).allTasks();
+    }
+
+    @PostMapping("/teams/{teamId}/tasks/claim")
+    public Map<String, Object> claimTask(@PathVariable String teamId, @RequestBody Map<String, String> body) {
+        String memberId = body.getOrDefault("memberId", "default-member");
+        var claimed = teamManager.board(teamId).claimNext(memberId);
+        if (claimed.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "no claimable tasks available");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("task", claimed.get());
+        result.put("claimed", true);
+        return result;
+    }
+
+    @PostMapping("/teams/{teamId}/tasks/{taskId}/complete")
+    public TeamTask completeTask(@PathVariable String teamId, @PathVariable String taskId,
+                                  @RequestBody Map<String, String> body) {
+        return teamManager.board(teamId).completeTask(taskId, body.getOrDefault("result", ""));
+    }
+
+    @PostMapping("/teams/{teamId}/tasks/{taskId}/fail")
+    public TeamTask failTask(@PathVariable String teamId, @PathVariable String taskId,
+                              @RequestBody Map<String, String> body) {
+        return teamManager.board(teamId).failTask(taskId, body.getOrDefault("reason", "unknown failure"));
+    }
+
+    @PostMapping("/teams/{teamId}/messages")
+    public Map<String, Object> sendTeamMessage(@PathVariable String teamId, @RequestBody Map<String, String> body) {
+        String from = body.getOrDefault("from", "system");
+        String to = body.getOrDefault("to", "team:" + teamId);
+        String subject = body.getOrDefault("subject", "");
+        String content = body.getOrDefault("content", "");
+        teamManager.sendMessage(teamId, from, to, subject, content);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sent", true);
+        result.put("to", to);
+        return result;
+    }
+
+    @PostMapping("/teams/{teamId}/messages/drain")
+    public java.util.List<TeamMailbox.Message> drainMessages(@PathVariable String teamId,
+                                                               @RequestBody Map<String, String> body) {
+        String profileId = body.getOrDefault("profileId", "default-member");
+        int max = Integer.parseInt(body.getOrDefault("max", "10"));
+        return teamManager.drainMessages(teamId, profileId, Math.max(1, Math.min(100, max)));
+    }
+
+    public record TeamCreateRequest(String name, String description, String goal,
+                                     java.util.List<String> memberProfileIds,
+                                     java.util.Set<String> allowedToolNames,
+                                     java.util.Set<String> skillIds,
+                                     Integer maxConcurrentTasks) {}
+
+    public record TeamTaskRequest(String title, String description, Integer priority,
+                                   String dependsOnTaskId) {}
 
     public record ErrorResponse(String error) {
     }

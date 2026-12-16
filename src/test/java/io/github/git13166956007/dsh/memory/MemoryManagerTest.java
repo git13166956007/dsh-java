@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.git13166956007.dsh.agent.ChatModel;
 import io.github.git13166956007.dsh.agent.ModelResponse;
+import io.github.git13166956007.dsh.security.SecurityContext;
+import io.github.git13166956007.dsh.security.Principal;
+import java.util.Set;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -46,5 +49,26 @@ class MemoryManagerTest {
         assertEquals("new value", updated.content());
         assertEquals(0.9, updated.importance());
         assertEquals(1, manager.search("conversation", "c-1", "new value", 10).size());
+    }
+
+    @Test
+    void memoriesAreIsolatedBetweenTenants() throws Exception {
+        MemoryManager manager = new MemoryManager(new InMemoryMemoryStore());
+        try {
+            SecurityContext.set(new Principal("user-a", "tenant-a", Set.of("user")));
+            manager.save("conversation", "c-1", "fact", "tenant-a secret", null, 0.8);
+        } finally {
+            SecurityContext.clear();
+        }
+        try {
+            SecurityContext.set(new Principal("user-b", "tenant-b", Set.of("user")));
+            assertEquals(0, manager.list("conversation", "c-1", 10).size());
+            assertEquals(0, manager.search("conversation", "c-1", "secret", 10).size());
+
+            SecurityContext.set(new Principal("user-a", "tenant-a", Set.of("user")));
+            assertEquals(1, manager.list("conversation", "c-1", 10).size());
+        } finally {
+            SecurityContext.clear();
+        }
     }
 }

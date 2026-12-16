@@ -9,7 +9,12 @@ public record PolicyRequest(
         String toolName,
         JsonNode arguments,
         Map<String, String> permissions,
-        boolean approvalGranted) {
+        boolean approvalGranted,
+        Principal principal) {
+    public PolicyRequest(String runId, String agentId, String toolName, JsonNode arguments,
+                         Map<String, String> permissions, boolean approvalGranted) {
+        this(runId, agentId, toolName, arguments, permissions, approvalGranted, null);
+    }
     public PolicyRequest(String runId, String agentId, String toolName, JsonNode arguments,
                          Map<String, String> permissions) {
         this(runId, agentId, toolName, arguments, permissions, false);

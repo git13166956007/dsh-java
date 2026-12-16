@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class MariaDbSessionEventLog implements SessionEventLog {
     private final String jdbcUrl;
@@ -26,6 +27,10 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
         this.password = password;
         this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
         ensureSchema();
+    }
+
+    private static String tenantId() {
+        return TenantContext.get();
     }
 
     @Override
@@ -67,18 +72,21 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
     public synchronized SessionEvent append(Connection connection, String sessionId, String eventId,
                                             String type, JsonNode payload) throws Exception {
         if (eventId == null || eventId.isBlank()) throw new IllegalArgumentException("event ID must not be blank");
+        String tenant = tenantId();
         SessionEvent existing = readById(connection, eventId);
         if (existing != null) return verifyIdempotent(existing, sessionId, type, payload);
 
         long sequence;
         try (PreparedStatement statement = connection.prepareStatement(
-                "INSERT IGNORE INTO dsh_session_event_head (session_id, sequence_no) VALUES (?, 0)")) {
+                "INSERT IGNORE INTO dsh_session_event_head (session_id, sequence_no, tenant_id) VALUES (?, 0, ?)")) {
             statement.setString(1, sessionId);
+            statement.setString(2, tenant);
             statement.executeUpdate();
         }
         try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT sequence_no FROM dsh_session_event_head WHERE session_id=? FOR UPDATE")) {
+                "SELECT sequence_no FROM dsh_session_event_head WHERE session_id=? AND tenant_id=? FOR UPDATE")) {
             statement.setString(1, sessionId);
+            statement.setString(2, tenant);
             try (ResultSet rows = statement.executeQuery()) {
                 if (!rows.next()) throw new SQLException("session event head was not created");
                 sequence = rows.getLong(1) + 1;
@@ -88,8 +96,9 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
         if (existing != null) return verifyIdempotent(existing, sessionId, type, payload);
         if (sequence == 1) {
             try (PreparedStatement statement = connection.prepareStatement(
-                    "SELECT COALESCE(MAX(sequence_no), 0) FROM dsh_session_event WHERE session_id=?")) {
+                    "SELECT COALESCE(MAX(sequence_no), 0) FROM dsh_session_event WHERE session_id=? AND tenant_id=?")) {
                 statement.setString(1, sessionId);
+                statement.setString(2, tenant);
                 try (ResultSet rows = statement.executeQuery()) {
                     rows.next();
                     sequence = rows.getLong(1) + 1;
@@ -97,23 +106,25 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
             }
         }
         try (PreparedStatement statement = connection.prepareStatement(
-                "UPDATE dsh_session_event_head SET sequence_no=? WHERE session_id=?")) {
+                "UPDATE dsh_session_event_head SET sequence_no=? WHERE session_id=? AND tenant_id=?")) {
             statement.setLong(1, sequence);
             statement.setString(2, sessionId);
+            statement.setString(3, tenant);
             statement.executeUpdate();
         }
         String id = eventId;
         Instant occurredAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         try {
             try (PreparedStatement statement = connection.prepareStatement(
-                    "INSERT INTO dsh_session_event (id, session_id, sequence_no, occurred_at, event_type, payload_json) "
-                            + "VALUES (?, ?, ?, ?, ?, ?)")) {
+                    "INSERT INTO dsh_session_event (id, session_id, sequence_no, occurred_at, event_type, payload_json, tenant_id) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                 statement.setString(1, id);
                 statement.setString(2, sessionId);
                 statement.setLong(3, sequence);
                 statement.setTimestamp(4, Timestamp.from(occurredAt));
                 statement.setString(5, type);
                 statement.setString(6, objectMapper.writeValueAsString(payload));
+                statement.setString(7, tenant);
                 statement.executeUpdate();
             }
         } catch (SQLException exception) {
@@ -122,9 +133,10 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
             if (duplicate == null) throw exception;
             try (PreparedStatement rollbackHead = connection.prepareStatement(
                     "UPDATE dsh_session_event_head SET sequence_no=sequence_no-1 "
-                            + "WHERE session_id=? AND sequence_no=?")) {
+                            + "WHERE session_id=? AND tenant_id=? AND sequence_no=?")) {
                 rollbackHead.setString(1, sessionId);
-                rollbackHead.setLong(2, sequence);
+                rollbackHead.setString(2, tenant);
+                rollbackHead.setLong(3, sequence);
                 rollbackHead.executeUpdate();
             }
             return verifyIdempotent(duplicate, sessionId, type, payload);
@@ -144,15 +156,17 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
         if (sessionId == null || sessionId.isBlank()) throw new IllegalArgumentException("session ID is required");
         if (afterSequence < 0) throw new IllegalArgumentException("session event sequence must not be negative");
         if (limit <= 0) throw new IllegalArgumentException("session event page size must be positive");
+        String tenant = tenantId();
         List<SessionEvent> result = new ArrayList<SessionEvent>();
         long nextSequence = afterSequence;
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id, sequence_no, occurred_at, event_type, payload_json FROM dsh_session_event "
-                             + "WHERE session_id=? AND sequence_no>? ORDER BY sequence_no LIMIT ?")) {
+                             + "WHERE session_id=? AND tenant_id=? AND sequence_no>? ORDER BY sequence_no LIMIT ?")) {
             statement.setString(1, sessionId);
-            statement.setLong(2, afterSequence);
-            statement.setInt(3, limit + 1);
+            statement.setString(2, tenant);
+            statement.setLong(3, afterSequence);
+            statement.setInt(4, limit + 1);
             try (ResultSet rows = statement.executeQuery()) {
                 boolean hasMore = false;
                 while (rows.next()) {
@@ -171,11 +185,13 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
     }
 
     public synchronized List<SessionEvent> read(Connection connection, String sessionId) throws Exception {
+        String tenant = tenantId();
         List<SessionEvent> result = new ArrayList<SessionEvent>();
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT id, sequence_no, occurred_at, event_type, payload_json FROM dsh_session_event "
-                        + "WHERE session_id=? ORDER BY sequence_no")) {
+                        + "WHERE session_id=? AND tenant_id=? ORDER BY sequence_no")) {
             statement.setString(1, sessionId);
+            statement.setString(2, tenant);
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {
                     result.add(new SessionEvent(rows.getString("id"), sessionId, rows.getLong("sequence_no"),
@@ -221,15 +237,26 @@ public final class MariaDbSessionEventLog implements SessionEventLog {
                              + "id CHAR(36) NOT NULL PRIMARY KEY, session_id CHAR(36) NOT NULL, "
                              + "sequence_no BIGINT NOT NULL, occurred_at TIMESTAMP(3) NOT NULL, "
                              + "event_type VARCHAR(128) NOT NULL, payload_json LONGTEXT NOT NULL, "
-                             + "UNIQUE KEY uq_dsh_session_event_sequence (session_id, sequence_no), "
-                             + "INDEX idx_dsh_session_event_session (session_id, sequence_no)) "
+                             + "tenant_id VARCHAR(128) NOT NULL DEFAULT 'default', "
+                             + "UNIQUE KEY uq_dsh_session_event_sequence (session_id, tenant_id, sequence_no), "
+                             + "INDEX idx_dsh_session_event_session (session_id, tenant_id, sequence_no)) "
                              + "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
             statement.executeUpdate();
+            try (PreparedStatement alter = connection.prepareStatement(
+                    "ALTER TABLE dsh_session_event ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(128) NOT NULL DEFAULT 'default'")) {
+                alter.executeUpdate();
+            }
             try (PreparedStatement head = connection.prepareStatement(
                     "CREATE TABLE IF NOT EXISTS dsh_session_event_head ("
-                            + "session_id CHAR(36) NOT NULL PRIMARY KEY, sequence_no BIGINT NOT NULL DEFAULT 0) "
+                            + "session_id CHAR(36) NOT NULL, tenant_id VARCHAR(128) NOT NULL DEFAULT 'default', "
+                            + "sequence_no BIGINT NOT NULL DEFAULT 0, "
+                            + "PRIMARY KEY (session_id, tenant_id)) "
                             + "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
                 head.executeUpdate();
+            }
+            try (PreparedStatement alter = connection.prepareStatement(
+                    "ALTER TABLE dsh_session_event_head ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(128) NOT NULL DEFAULT 'default'")) {
+                alter.executeUpdate();
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("failed to initialize session event schema", exception);

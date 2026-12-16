@@ -152,6 +152,7 @@ public final class SubAgentRunner {
         if (runs != null) {
             long persisted = runs.list().stream()
                     .filter(run -> profile.id().equals(run.agentId()) && !run.status().terminal())
+                    .filter(run -> run.kind() == RunKind.SUB_AGENT)
                     .filter(run -> !reservations.containsKey(run.id()))
                     .count();
             if (persisted + profiles.activeRunCount(profile.id()) >= profile.maxConcurrentRuns()) {

@@ -22,7 +22,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.io.InputStream;
+import java.security.MessageDigest;
 import java.util.ServiceLoader;
+import java.util.function.Supplier;
+import java.util.jar.Attributes;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -32,6 +38,7 @@ public final class DshRuntime implements AutoCloseable {
     private final Map<String, Scope> pluginScopes = new LinkedHashMap<String, Scope>();
     private final List<PluginHandle> plugins = new ArrayList<PluginHandle>();
     private final Set<Path> loadedPluginJars = new HashSet<Path>();
+    private final Map<ServiceKey<?>, String> serviceOwners = new HashMap<ServiceKey<?>, String>();
     private final long quiesceTimeoutMillis = 5000;
     private volatile boolean started;
 
@@ -57,6 +64,19 @@ public final class DshRuntime implements AutoCloseable {
 
     public synchronized void install(DshPlugin plugin) throws Exception {
         install(plugin, null, null);
+    }
+
+    private void install(PluginCandidate candidate) throws Exception {
+        DshPlugin plugin = candidate.factory().get();
+        validatePlugin(plugin);
+        if (!candidate.id().equals(plugin.id()) || !candidate.version().equals(plugin.version())
+                || !candidate.dependencies().equals(normalizedDependencies(plugin))
+                || !candidate.dependencyVersions().equals(plugin.dependencyVersions())
+                || !candidate.capabilities().equals(plugin.capabilities())
+                || !candidate.requiredCapabilities().equals(plugin.requiredCapabilities())) {
+            throw new IllegalArgumentException("plugin manifest does not match implementation: " + candidate.id());
+        }
+        install(plugin, candidate.loader(), candidate.jar());
     }
 
     private void install(DshPlugin plugin, URLClassLoader loader, Path jar) throws Exception {
@@ -88,7 +108,13 @@ public final class DshRuntime implements AutoCloseable {
 
     public synchronized List<String> loadPlugins(Path directory) throws Exception {
         if (directory == null || !Files.isDirectory(directory)) return List.of();
-        List<PluginCandidate> candidates = discover(directory);
+        List<Path> jars;
+        try (var paths = Files.list(directory)) {
+            jars = paths.filter(path -> path.getFileName().toString().endsWith(".jar"))
+                    .sorted(Comparator.comparing(path -> path.getFileName().toString())).toList();
+        }
+        verifyPluginJars(directory, jars);
+        List<PluginCandidate> candidates = discover(directory, jars);
         if (candidates.isEmpty()) return List.of();
 
         List<PluginCandidate> ordered;
@@ -98,17 +124,17 @@ public final class DshRuntime implements AutoCloseable {
             closeLoaders(candidates);
             throw new IllegalStateException("failed to resolve plugin dependencies", exception);
         }
-        List<String> loaded = new ArrayList<String>();
+            List<String> loaded = new ArrayList<String>();
         try {
             for (PluginCandidate candidate : ordered) {
-                install(candidate.plugin(), candidate.loader(), candidate.jar());
-                loaded.add(candidate.plugin().id());
+                install(candidate);
+                loaded.add(candidate.id());
             }
             for (PluginCandidate candidate : candidates) loadedPluginJars.add(candidate.jar());
             return List.copyOf(loaded);
         } catch (Exception exception) {
             for (PluginCandidate candidate : candidates) {
-                if (loaded.contains(candidate.plugin().id())) removePlugin(candidate.plugin().id());
+                if (loaded.contains(candidate.id())) removePlugin(candidate.id());
             }
             closeLoaders(candidates);
             throw new IllegalStateException("failed to load plugin directory", exception);
@@ -269,6 +295,17 @@ public final class DshRuntime implements AutoCloseable {
         return rootScope.resolve(key);
     }
 
+    public synchronized <T> PluginLease leaseService(ServiceKey<T> key) {
+        String owner = serviceOwners.get(key);
+        if (owner != null) {
+            PluginHandle handle = plugins.stream()
+                    .filter(candidate -> candidate.plugin().id().equals(owner))
+                    .findFirst().orElse(null);
+            if (handle != null) return handle.acquire();
+        }
+        return PluginLease.NOOP;
+    }
+
     public synchronized <T> Registration provide(ServiceKey<T> key, T service) {
         if (started) throw new IllegalStateException("runtime already started");
         return rootScope.provide(key, service);
@@ -304,12 +341,7 @@ public final class DshRuntime implements AutoCloseable {
         eventBus.close();
     }
 
-    private List<PluginCandidate> discover(Path directory) throws Exception {
-        List<Path> jars;
-        try (var paths = Files.list(directory)) {
-            jars = paths.filter(path -> path.getFileName().toString().endsWith(".jar"))
-                    .sorted(Comparator.comparing(path -> path.getFileName().toString())).toList();
-        }
+    private List<PluginCandidate> discover(Path directory, List<Path> jars) throws Exception {
         List<PluginCandidate> candidates = new ArrayList<PluginCandidate>();
         Set<String> existing = new HashSet<String>(pluginIds());
         try {
@@ -319,12 +351,21 @@ public final class DshRuntime implements AutoCloseable {
                 URLClassLoader loader = new IsolatedPluginClassLoader(new URL[]{jar.toAbsolutePath().toUri().toURL()},
                         DshRuntime.class.getClassLoader());
                 try {
-                    for (DshPlugin plugin : ServiceLoader.load(DshPlugin.class, loader)) {
-                        validatePlugin(plugin);
-                        if (!existing.add(plugin.id())) {
-                            throw new IllegalArgumentException("duplicate plugin: " + plugin.id());
+                    PluginManifest manifest = PluginManifest.fromJar(jar);
+                    if (manifest != null) {
+                        if (!existing.add(manifest.id())) {
+                            throw new IllegalArgumentException("duplicate plugin: " + manifest.id());
                         }
-                        candidates.add(new PluginCandidate(plugin, loader, jar.toAbsolutePath().normalize()));
+                        candidates.add(manifest.toCandidate(loader, jar.toAbsolutePath().normalize()));
+                    } else {
+                        for (DshPlugin plugin : ServiceLoader.load(DshPlugin.class, loader)) {
+                            validatePlugin(plugin);
+                            if (!existing.add(plugin.id())) {
+                                throw new IllegalArgumentException("duplicate plugin: " + plugin.id());
+                            }
+                            candidates.add(PluginCandidate.fromPlugin(plugin, loader,
+                                    jar.toAbsolutePath().normalize()));
+                        }
                     }
                 } catch (Exception exception) {
                     closeLoader(loader);
@@ -340,7 +381,7 @@ public final class DshRuntime implements AutoCloseable {
 
     private List<PluginCandidate> order(List<PluginCandidate> candidates) {
         Map<String, PluginCandidate> byId = new LinkedHashMap<String, PluginCandidate>();
-        for (PluginCandidate candidate : candidates) byId.put(candidate.plugin().id(), candidate);
+        for (PluginCandidate candidate : candidates) byId.put(candidate.id(), candidate);
         Set<String> installed = new HashSet<String>(pluginIds());
         Map<String, VisitState> states = new HashMap<String, VisitState>();
         List<PluginCandidate> result = new ArrayList<PluginCandidate>();
@@ -350,12 +391,12 @@ public final class DshRuntime implements AutoCloseable {
 
     private void visit(PluginCandidate candidate, Map<String, PluginCandidate> byId, Set<String> installed,
                        Map<String, VisitState> states, List<PluginCandidate> result) {
-        String id = candidate.plugin().id();
+        String id = candidate.id();
         VisitState state = states.get(id);
         if (state == VisitState.DONE) return;
         if (state == VisitState.VISITING) throw new IllegalArgumentException("plugin dependency cycle at: " + id);
         states.put(id, VisitState.VISITING);
-        for (String dependency : normalizedDependencies(candidate.plugin())) {
+        for (String dependency : candidate.dependencies()) {
             if (installed.contains(dependency)) continue;
             PluginCandidate dependencyCandidate = byId.get(dependency);
             if (dependencyCandidate == null) {
@@ -366,24 +407,24 @@ public final class DshRuntime implements AutoCloseable {
         Set<String> availableCapabilities = new HashSet<String>();
         for (String installedId : installed) {
             PluginCandidate installedCandidate = byId.get(installedId);
-            if (installedCandidate != null) availableCapabilities.addAll(installedCandidate.plugin().capabilities());
+            if (installedCandidate != null) availableCapabilities.addAll(installedCandidate.capabilities());
             else {
                 for (PluginHandle handle : plugins) {
                     if (installedId.equals(handle.plugin().id())) availableCapabilities.addAll(handle.plugin().capabilities());
                 }
             }
         }
-        for (PluginCandidate resolved : result) availableCapabilities.addAll(resolved.plugin().capabilities());
-        availableCapabilities.addAll(candidate.plugin().capabilities());
-        for (String required : candidate.plugin().requiredCapabilities()) {
+        for (PluginCandidate resolved : result) availableCapabilities.addAll(resolved.capabilities());
+        availableCapabilities.addAll(candidate.capabilities());
+        for (String required : candidate.requiredCapabilities()) {
             if (availableCapabilities.contains(required)) continue;
             PluginCandidate provider = byId.values().stream()
-                    .filter(value -> !value.plugin().id().equals(id))
-                    .filter(value -> value.plugin().capabilities().contains(required))
+                    .filter(value -> !value.id().equals(id))
+                    .filter(value -> value.capabilities().contains(required))
                     .findFirst().orElseThrow(() -> new IllegalArgumentException(
                             "missing plugin capability: " + id + " -> " + required));
             visit(provider, byId, installed, states, result);
-            availableCapabilities.addAll(provider.plugin().capabilities());
+            availableCapabilities.addAll(provider.capabilities());
         }
         states.put(id, VisitState.DONE);
         result.add(candidate);
@@ -510,6 +551,7 @@ public final class DshRuntime implements AutoCloseable {
         Scope pluginScope = pluginScopes.remove(id);
         if (pluginScope != null) pluginScope.close();
         plugins.removeIf(handle -> handle.plugin().id().equals(id));
+        serviceOwners.values().removeIf(owner -> id.equals(owner));
     }
 
     private static void closeLoaders(List<PluginCandidate> candidates) {
@@ -526,9 +568,148 @@ public final class DshRuntime implements AutoCloseable {
         }
     }
 
+    private static void verifyPluginJars(Path directory, List<Path> jars) throws Exception {
+        Path allowlist = directory.resolve("plugins.sha256");
+        if (!Files.exists(allowlist)) return;
+        Map<String, String> pinned = new HashMap<String, String>();
+        for (String line : Files.readAllLines(allowlist)) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+            String[] parts = trimmed.split("\\s+");
+            if (parts.length < 2 || parts[0].length() != 64 || !isHex(parts[0])) {
+                throw new IllegalStateException("invalid plugins.sha256 entry: " + trimmed);
+            }
+            String name = parts[parts.length - 1];
+            if (name.startsWith("*")) name = name.substring(1);
+            pinned.put(name, parts[0].toLowerCase(java.util.Locale.ROOT));
+        }
+        for (Path jar : jars) {
+            String name = jar.getFileName().toString();
+            String expected = pinned.get(name);
+            if (expected == null) {
+                throw new IllegalStateException("plugin jar is not pinned by plugins.sha256: " + name);
+            }
+            String actual = sha256(jar);
+            if (!expected.equals(actual)) {
+                throw new IllegalStateException("plugin jar hash mismatch: " + name);
+            }
+        }
+    }
+
+    private static boolean isHex(String value) {
+        return value.chars().allMatch(character -> Character.digit(character, 16) >= 0);
+    }
+
+    private static String sha256(Path jar) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = Files.newInputStream(jar)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte value : digest.digest()) {
+            hex.append(Character.forDigit((value >> 4) & 0xf, 16));
+            hex.append(Character.forDigit(value & 0xf, 16));
+        }
+        return hex.toString();
+    }
+
     private enum VisitState { VISITING, DONE }
 
-    private record PluginCandidate(DshPlugin plugin, URLClassLoader loader, Path jar) { }
+    private record PluginCandidate(String id, String version, Set<String> dependencies,
+                                   Map<String, String> dependencyVersions, Set<String> capabilities,
+                                   Set<String> requiredCapabilities, Supplier<DshPlugin> factory,
+                                   URLClassLoader loader, Path jar) {
+
+        static PluginCandidate fromPlugin(DshPlugin plugin, URLClassLoader loader, Path jar) {
+            return new PluginCandidate(plugin.id(), plugin.version(), normalizedDependencies(plugin),
+                    plugin.dependencyVersions() == null ? Map.of() : plugin.dependencyVersions(),
+                    plugin.capabilities() == null ? Set.of() : plugin.capabilities(),
+                    plugin.requiredCapabilities() == null ? Set.of() : plugin.requiredCapabilities(),
+                    () -> plugin, loader, jar);
+        }
+    }
+
+    private record PluginManifest(String id, String version, Set<String> dependencies,
+                                  Map<String, String> dependencyVersions, Set<String> capabilities,
+                                  Set<String> requiredCapabilities, String implementation,
+                                  ClassLoader loader) {
+
+        static PluginManifest fromJar(Path jar) throws Exception {
+            try (JarFile jarFile = new JarFile(jar.toFile())) {
+                Manifest manifest = jarFile.getManifest();
+                if (manifest == null) return null;
+                Attributes attributes = manifest.getMainAttributes();
+                String id = attributes.getValue("DSH-Plugin-Id");
+                if (id == null || id.isBlank()) return null;
+                String implementation = attributes.getValue("DSH-Plugin-Class");
+                if (implementation == null || implementation.isBlank()) {
+                    throw new IllegalStateException("plugin manifest is missing DSH-Plugin-Class: " + jar);
+                }
+                PluginManifest parsed = new PluginManifest(
+                        id.trim(),
+                        valueOrDefault(attributes.getValue("DSH-Plugin-Version"), "0.1.0"),
+                        parseSet(attributes.getValue("DSH-Plugin-Dependencies")),
+                        parseVersions(attributes.getValue("DSH-Plugin-Dependency-Versions")),
+                        parseSet(attributes.getValue("DSH-Plugin-Capabilities")),
+                        parseSet(attributes.getValue("DSH-Plugin-Required-Capabilities")),
+                        implementation.trim(),
+                        Thread.currentThread().getContextClassLoader());
+                return parsed;
+            }
+        }
+
+        PluginCandidate toCandidate(URLClassLoader pluginLoader, Path jar) {
+            ClassLoader contextLoader = Thread.currentThread().getContextClassLoader();
+            Thread.currentThread().setContextClassLoader(pluginLoader);
+            try {
+                Class<?> implementation = pluginLoader.loadClass(implementation());
+                if (!DshPlugin.class.isAssignableFrom(implementation)) {
+                    throw new IllegalStateException(
+                            "plugin implementation does not implement DshPlugin: " + implementation());
+                }
+                Supplier<DshPlugin> factory = () -> {
+                    try {
+                        return DshPlugin.class.cast(implementation.getDeclaredConstructor().newInstance());
+                    } catch (Exception exception) {
+                        throw new IllegalStateException("failed to instantiate plugin: " + id(), exception);
+                    }
+                };
+                return new PluginCandidate(id(), version(), dependencies(), dependencyVersions(),
+                        capabilities(), requiredCapabilities(), factory, pluginLoader, jar);
+            } catch (ClassNotFoundException exception) {
+                throw new IllegalStateException("plugin implementation not found: " + implementation(), exception);
+            } finally {
+                Thread.currentThread().setContextClassLoader(contextLoader);
+            }
+        }
+
+        private static String valueOrDefault(String value, String fallback) {
+            return value == null || value.isBlank() ? fallback : value.trim();
+        }
+
+        private static Set<String> parseSet(String value) {
+            if (value == null || value.isBlank()) return Set.of();
+            Set<String> result = new HashSet<String>();
+            for (String part : value.split(",")) {
+                if (!part.isBlank()) result.add(part.trim());
+            }
+            return Set.copyOf(result);
+        }
+
+        private static Map<String, String> parseVersions(String value) {
+            if (value == null || value.isBlank()) return Map.of();
+            Map<String, String> result = new LinkedHashMap<String, String>();
+            for (String part : value.split(",")) {
+                if (part.isBlank()) continue;
+                int separator = part.indexOf('=');
+                if (separator <= 0) throw new IllegalStateException("invalid plugin dependency version: " + part);
+                result.put(part.substring(0, separator).trim(), part.substring(separator + 1).trim());
+            }
+            return Map.copyOf(result);
+        }
+    }
 
     private static final class PluginHandle {
         private final DshPlugin plugin;
@@ -604,6 +785,10 @@ public final class DshRuntime implements AutoCloseable {
 
         @Override
         public <T> Registration provide(ServiceKey<T> key, T service) {
+            if (serviceOwners.containsKey(key)) {
+                throw new IllegalStateException("duplicate service: " + key);
+            }
+            serviceOwners.put(key, pluginId);
             Registration registration = rootScope.provide(key, service);
             scope.effect(registration);
             return registration;

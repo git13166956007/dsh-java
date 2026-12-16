@@ -5,6 +5,7 @@ import io.github.git13166956007.dsh.agent.ChatMessage;
 import io.github.git13166956007.dsh.agent.ChatModel;
 import io.github.git13166956007.dsh.agent.ModelResponse;
 import io.github.git13166956007.dsh.tool.ToolDefinition;
+import io.github.git13166956007.dsh.security.TenantContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -22,12 +23,12 @@ public final class MemoryManager {
     }
 
     public List<MemoryRecord> list(String namespace, String subjectKey, int limit) throws Exception {
-        return store.list(required(namespace, "namespace"), required(subjectKey, "subjectKey"), limit)
+        return store.list(tenantNamespace(namespace), required(subjectKey, "subjectKey"), limit)
                 .stream().map(MemoryRecord::from).toList();
     }
 
     public List<MemoryRecord> search(String namespace, String subjectKey, String query, int limit) throws Exception {
-        return store.search(required(namespace, "namespace"), required(subjectKey, "subjectKey"), query, limit)
+        return store.search(tenantNamespace(namespace), required(subjectKey, "subjectKey"), query, limit)
                 .stream().map(MemoryRecord::from).toList();
     }
 
@@ -36,7 +37,7 @@ public final class MemoryManager {
         String normalizedContent = required(content, "content");
         double score = importance == null ? 0.5 : importance;
         if (score < 0 || score > 1) throw new IllegalArgumentException("importance must be between 0 and 1");
-        MemoryRecordData saved = store.save(new MemoryRecordData(0, required(namespace, "namespace"),
+        MemoryRecordData saved = store.save(new MemoryRecordData(0, tenantNamespace(namespace),
                 required(subjectKey, "subjectKey"), type == null || type.isBlank() ? "fact" : type.trim(),
                 normalizedContent, metadataJson, score, null, null));
         return MemoryRecord.from(saved);
@@ -46,6 +47,10 @@ public final class MemoryManager {
                                Double importance) throws Exception {
         MemoryRecordData current = store.find(id);
         if (current == null) throw new IllegalArgumentException("unknown memory: " + id);
+        String expectedPrefix = "default".equals(TenantContext.get()) ? "" : TenantContext.get() + "::";
+        if (!current.namespace().startsWith(expectedPrefix)) {
+            throw new IllegalArgumentException("memory does not belong to current tenant: " + id);
+        }
         String normalizedContent = content == null ? current.content() : required(content, "content");
         double score = importance == null ? current.importance() : importance;
         if (score < 0 || score > 1) throw new IllegalArgumentException("importance must be between 0 and 1");
@@ -57,6 +62,13 @@ public final class MemoryManager {
     }
 
     public void delete(long id) throws Exception {
+        MemoryRecordData current = store.find(id);
+        if (current != null) {
+            String expectedPrefix = "default".equals(TenantContext.get()) ? "" : TenantContext.get() + "::";
+            if (!current.namespace().startsWith(expectedPrefix)) {
+                throw new IllegalArgumentException("memory does not belong to current tenant: " + id);
+            }
+        }
         store.delete(id);
     }
 
@@ -91,7 +103,7 @@ public final class MemoryManager {
         if (values == null || values.isMissingNode() || values.isNull()) return List.of();
         if (!values.isArray()) throw new IllegalArgumentException("memory extractor returned invalid memories");
         List<MemoryRecordData> existing = new java.util.ArrayList<MemoryRecordData>(
-                store.list(normalizedNamespace, normalizedSubject, 100));
+                store.list(tenantNamespace(normalizedNamespace), normalizedSubject, 100));
         List<MemoryRecord> saved = new java.util.ArrayList<MemoryRecord>();
         for (JsonNode value : values) {
             if (saved.size() >= maxRecords) break;
@@ -102,7 +114,7 @@ public final class MemoryManager {
             if (!type.matches("[a-z0-9_-]{1,32}")) type = "fact";
             double importance = value.path("importance").isNumber() ? value.path("importance").asDouble() : 0.5;
             if (Double.isNaN(importance) || Double.isInfinite(importance) || importance < 0 || importance > 1) continue;
-            MemoryRecordData data = store.save(new MemoryRecordData(0, normalizedNamespace, normalizedSubject,
+            MemoryRecordData data = store.save(new MemoryRecordData(0, tenantNamespace(normalizedNamespace), normalizedSubject,
                     type, content, "{\"source\":\"auto\"}", importance, null, null));
             existing.add(data);
             saved.add(MemoryRecord.from(data));
@@ -113,5 +125,16 @@ public final class MemoryManager {
     private static String required(String value, String field) {
         if (value == null || value.trim().isEmpty()) throw new IllegalArgumentException(field + " must not be blank");
         return value.trim();
+    }
+
+    private static String tenantNamespace(String namespace) {
+        String tenant = TenantContext.get();
+        if (tenant == null || tenant.isBlank() || "default".equals(tenant)) return required(namespace, "namespace");
+        return tenant + "::" + required(namespace, "namespace");
+    }
+
+    private static String stripTenant(String namespacedValue) {
+        int separator = namespacedValue.indexOf("::");
+        return separator > 0 ? namespacedValue.substring(separator + 2) : namespacedValue;
     }
 }

@@ -7,16 +7,19 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class AgentProfileRegistry {
     private final AgentProfileStore store;
     private final int defaultMaxTurns;
     private final Map<String, AgentProfileData> profiles = new LinkedHashMap<String, AgentProfileData>();
+    private String loadedTenant;
 
     public AgentProfileRegistry(AgentProfileStore store, int defaultMaxTurns) {
         if (defaultMaxTurns < 1) throw new IllegalArgumentException("defaultMaxTurns must be positive");
         this.store = store;
         this.defaultMaxTurns = defaultMaxTurns;
+        this.loadedTenant = TenantContext.get();
         try {
             profiles.putAll(index(store.list()));
             if (profiles.isEmpty()) {
@@ -33,15 +36,18 @@ public final class AgentProfileRegistry {
     }
 
     public synchronized List<AgentProfile> list() {
+        reloadForCurrentTenant();
         return profiles.values().stream().map(AgentProfile::from).toList();
     }
 
     public synchronized AgentProfile find(String id) {
+        reloadForCurrentTenant();
         AgentProfileData profile = profiles.get(id);
         return profile == null ? null : AgentProfile.from(profile);
     }
 
     public synchronized AgentProfileData resolve(String id) {
+        reloadForCurrentTenant();
         if (id != null && !id.trim().isEmpty()) {
             AgentProfileData explicit = require(id.trim());
             if (!explicit.enabled()) throw new IllegalStateException("agent profile is disabled: " + id);
@@ -174,6 +180,22 @@ public final class AgentProfileRegistry {
         AgentProfileData profile = profiles.get(id);
         if (profile == null) throw new IllegalArgumentException("unknown agent profile: " + id);
         return profile;
+    }
+
+    private void reloadForCurrentTenant() {
+        String tenant = TenantContext.get();
+        if (tenant.equals(loadedTenant)) return;
+        try {
+            profiles.clear();
+            profiles.putAll(index(store.list()));
+            loadedTenant = tenant;
+            if (profiles.values().stream().noneMatch(AgentProfileData::active)) {
+                profiles.values().stream().filter(AgentProfileData::enabled).findFirst()
+                        .ifPresent(profile -> activate(profile.id()));
+            }
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to reload agent profiles for tenant: " + tenant, exception);
+        }
     }
 
     private static Map<String, AgentProfileData> index(List<AgentProfileData> values) {

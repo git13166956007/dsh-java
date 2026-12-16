@@ -7,6 +7,7 @@ import java.util.List;
 
 public record Plan(
         String id,
+        String tenantId,
         String title,
         String goal,
         String agentId,
@@ -22,7 +23,7 @@ public record Plan(
     }
 
     static Plan from(PlanData data, List<PlanStepData> steps) {
-        return new Plan(data.id(), data.title(), data.goal(), data.agentId(), data.modelId(),
+        return new Plan(data.id(), data.tenantId(), data.title(), data.goal(), data.agentId(), data.modelId(),
                 data.approvalRequired(), data.maxConcurrency(), data.status(), data.createdAt(), data.updatedAt(),
                 steps.stream().map(PlanStep::from).toList());
     }

@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import io.github.git13166956007.dsh.model.SecretCipher;
+import io.github.git13166956007.dsh.security.TenantContext;
 import tools.jackson.databind.ObjectMapper;
 
 public final class MariaDbMcpServerStore implements McpServerStore {
@@ -25,11 +26,16 @@ public final class MariaDbMcpServerStore implements McpServerStore {
 
     public MariaDbMcpServerStore(String jdbcUrl, String username, String password, ObjectMapper objectMapper,
                                  String masterKey) {
+        this(jdbcUrl, username, password, objectMapper, masterKey, null);
+    }
+
+    public MariaDbMcpServerStore(String jdbcUrl, String username, String password, ObjectMapper objectMapper,
+                                 String masterKey, String previousMasterKey) {
         this.jdbcUrl = jdbcUrl;
         this.username = username;
         this.password = password;
         this.objectMapper = objectMapper;
-        this.secrets = new SecretCipher(masterKey);
+        this.secrets = new SecretCipher(masterKey, previousMasterKey);
         ensureSchema();
     }
 
@@ -39,14 +45,16 @@ public final class MariaDbMcpServerStore implements McpServerStore {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id, name, transport, endpoint, command, arguments_json, credential_ref, enabled "
-                             + ", approval_required FROM dsh_mcp_server ORDER BY created_at, id");
-             ResultSet rows = statement.executeQuery()) {
+                             + ", approval_required FROM dsh_mcp_server WHERE tenant_id=? ORDER BY created_at, id")) {
+            statement.setString(1, TenantContext.get());
+            try (ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
                 result.add(new McpServerInfo(rows.getString("id"), rows.getString("name"), rows.getString("transport"),
                         rows.getString("endpoint"), rows.getString("command"), readArguments(rows.getString("arguments_json")),
                         rows.getBoolean("enabled"), rows.getBoolean("approval_required"), "DISCONNECTED",
                         rows.getString("credential_ref"), List.of(), List.of()));
             }
+        }
         }
         return result;
     }
@@ -55,8 +63,8 @@ public final class MariaDbMcpServerStore implements McpServerStore {
     public void save(McpServerInfo server) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
-                     "INSERT INTO dsh_mcp_server (id, name, transport, endpoint, command, arguments_json, credential_ref, enabled, approval_required) "
-                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), transport=VALUES(transport), "
+                     "INSERT INTO dsh_mcp_server (id, name, transport, endpoint, command, arguments_json, credential_ref, enabled, approval_required, tenant_id) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), transport=VALUES(transport), "
                              + "endpoint=VALUES(endpoint), command=VALUES(command), arguments_json=VALUES(arguments_json), "
                              + "credential_ref=VALUES(credential_ref), enabled=VALUES(enabled), approval_required=VALUES(approval_required)")) {
             statement.setString(1, server.id());
@@ -68,6 +76,7 @@ public final class MariaDbMcpServerStore implements McpServerStore {
             statement.setString(7, server.credentialRef());
             statement.setBoolean(8, server.enabled());
             statement.setBoolean(9, server.approvalRequired());
+            statement.setString(10, TenantContext.get());
             statement.executeUpdate();
         }
     }
@@ -137,8 +146,10 @@ public final class MariaDbMcpServerStore implements McpServerStore {
     @Override
     public void delete(String id) throws SQLException {
         try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement("DELETE FROM dsh_mcp_server WHERE id=?")) {
+             PreparedStatement statement = connection.prepareStatement(
+                     "DELETE FROM dsh_mcp_server WHERE id=? AND tenant_id=?")) {
             statement.setString(1, id);
+            statement.setString(2, TenantContext.get());
             statement.executeUpdate();
         }
     }
@@ -164,6 +175,7 @@ public final class MariaDbMcpServerStore implements McpServerStore {
             addColumn(connection, "query_params_json LONGTEXT NULL");
             addColumn(connection, "credential_ref VARCHAR(255) NULL");
             addColumn(connection, "approval_required BOOLEAN NOT NULL DEFAULT TRUE");
+            addColumn(connection, "tenant_id VARCHAR(128) NOT NULL DEFAULT 'default'");
         } catch (SQLException exception) {
             throw new IllegalStateException("failed to initialize MCP server schema", exception);
         }
@@ -189,7 +201,15 @@ public final class MariaDbMcpServerStore implements McpServerStore {
             tools.jackson.databind.JsonNode node = objectMapper.readTree(json);
             if (!node.isObject()) return Map.of();
             for (Map.Entry<String, tools.jackson.databind.JsonNode> entry : node.properties()) {
-                result.put(entry.getKey(), secrets.decrypt(entry.getValue().asString()));
+                String raw = entry.getValue().asString();
+                try {
+                    result.put(entry.getKey(), secrets.decrypt(raw));
+                } catch (IllegalStateException exception) {
+                    // A record encrypted with a rotated or unknown master key must not
+                    // prevent the server registry from loading. The field is dropped
+                    // so the server can be inspected and its credentials re-entered.
+                    System.err.println("[dsh] dropping undecryptable MCP credential field: " + entry.getKey());
+                }
             }
             return result;
         } catch (Exception exception) {

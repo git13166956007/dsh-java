@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import io.github.git13166956007.dsh.security.SecurityContext;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 class PlanRegistryTest {
     @Test
@@ -59,5 +61,74 @@ class PlanRegistryTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> registry.create(
                 "Invalid", "Bad dependency", null, null, false, 1,
                 List.of(new PlanRegistry.PlanStepInput("First", "Do first", 1, null, List.of(1)))));
+    }
+
+    @Test
+    void cachesAreReloadedWhenTenantChanges() {
+        TenantAwarePlanStore store = new TenantAwarePlanStore();
+        PlanRegistry registry;
+        String planId;
+        try {
+            SecurityContext.set(new io.github.git13166956007.dsh.security.Principal("user-a", "tenant-a", java.util.Set.of()));
+            registry = new PlanRegistry(store);
+            Plan plan = registry.create("Tenant A", "Keep A separate", null, null, false,
+                    List.of(new PlanRegistry.PlanStepInput("Step", "Do it", null)));
+            planId = plan.id();
+            assertEquals(1, registry.list().size());
+        } finally {
+            SecurityContext.clear();
+        }
+
+        try {
+            SecurityContext.set(new io.github.git13166956007.dsh.security.Principal("user-b", "tenant-b", java.util.Set.of()));
+            assertEquals(0, registry.list().size());
+            assertEquals(null, registry.find(planId));
+            assertEquals(false, registry.delete(planId));
+        } finally {
+            SecurityContext.clear();
+        }
+
+        try {
+            TenantContext.set("tenant-a");
+            assertEquals(planId, registry.find(planId).id());
+        } finally {
+            TenantContext.set("default");
+        }
+    }
+
+    private static final class TenantAwarePlanStore implements PlanStore {
+        private final java.util.Map<String, List<PlanData>> plans = new java.util.LinkedHashMap<>();
+        private final java.util.Map<String, List<PlanStepData>> steps = new java.util.LinkedHashMap<>();
+
+        @Override
+        public List<PlanData> listPlans() {
+            return plans.getOrDefault(TenantContext.get(), List.of());
+        }
+
+        @Override
+        public List<PlanStepData> listSteps(String planId) {
+            return steps.getOrDefault(TenantContext.get(), List.of()).stream()
+                    .filter(step -> step.planId().equals(planId)).toList();
+        }
+
+        @Override
+        public void savePlan(PlanData plan) {
+            List<PlanData> values = plans.computeIfAbsent(TenantContext.get(), ignored -> new java.util.ArrayList<>());
+            values.removeIf(current -> current.id().equals(plan.id()));
+            values.add(plan);
+        }
+
+        @Override
+        public void saveStep(PlanStepData step) {
+            List<PlanStepData> values = steps.computeIfAbsent(TenantContext.get(), ignored -> new java.util.ArrayList<>());
+            values.removeIf(current -> current.id().equals(step.id()));
+            values.add(step);
+        }
+
+        @Override
+        public void deletePlan(String id) {
+            List<PlanData> values = plans.get(TenantContext.get());
+            if (values != null) values.removeIf(plan -> plan.id().equals(id));
+        }
     }
 }

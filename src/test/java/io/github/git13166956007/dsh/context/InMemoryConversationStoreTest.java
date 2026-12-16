@@ -55,6 +55,25 @@ class InMemoryConversationStoreTest {
     }
 
     @Test
+    void dropsIncompleteToolCallGroupsBeforeBuildingModelContext() throws Exception {
+        InMemoryConversationStore store = new InMemoryConversationStore();
+        ContextManager context = new ContextManager(store, 20, 100);
+        String id = context.open(null, "incomplete tool chain");
+        ObjectMapper mapper = new ObjectMapper();
+        context.append(id, ChatMessage.assistant(null, List.of(
+                new ToolCall("call-1", "first", mapper.createObjectNode()),
+                new ToolCall("call-2", "second", mapper.createObjectNode()))));
+        context.append(id, ChatMessage.tool("call-1", "first result"));
+        context.append(id, ChatMessage.user("continue"));
+
+        ContextWindow window = context.window(id);
+
+        assertEquals(List.of("continue"), window.messages().stream()
+                .map(ChatMessage::content).toList());
+        assertTrue(window.truncated());
+    }
+
+    @Test
     void contextWindowKeepsNewestMessagesWithinTokenBudget() throws Exception {
         InMemoryConversationStore store = new InMemoryConversationStore();
         ContextManager context = new ContextManager(store, 10, 4);

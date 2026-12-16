@@ -3,6 +3,8 @@ package io.github.git13166956007.dsh.agent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class ChatMessage {
     public enum Role {
@@ -72,5 +74,56 @@ public final class ChatMessage {
 
     public List<ToolCall> toolCalls() {
         return toolCalls;
+    }
+
+    /**
+     * Drops incomplete tool-call groups and orphan tool messages before a model request.
+     * A provider must receive one tool message for every assistant tool call.
+     */
+    public static List<ChatMessage> normalizeForModel(List<ChatMessage> messages) {
+        if (messages == null || messages.isEmpty()) return List.of();
+        List<ChatMessage> normalized = new ArrayList<ChatMessage>();
+        for (int index = 0; index < messages.size();) {
+            ChatMessage message = messages.get(index);
+            if (message == null) {
+                index++;
+                continue;
+            }
+            if (message.role() == Role.TOOL) {
+                index++;
+                continue;
+            }
+            if (message.role() != Role.ASSISTANT || message.toolCalls().isEmpty()) {
+                normalized.add(message);
+                index++;
+                continue;
+            }
+
+            int end = index + 1;
+            Set<String> expected = new HashSet<String>();
+            boolean valid = true;
+            for (ToolCall call : message.toolCalls()) {
+                if (call == null || call.id() == null || call.id().isBlank() || !expected.add(call.id())) {
+                    valid = false;
+                }
+            }
+            Set<String> received = new HashSet<String>();
+            while (end < messages.size() && messages.get(end) != null
+                    && messages.get(end).role() == Role.TOOL) {
+                ChatMessage tool = messages.get(end);
+                if (tool.toolCallId() == null || !expected.contains(tool.toolCallId())
+                        || !received.add(tool.toolCallId())) {
+                    valid = false;
+                }
+                end++;
+            }
+            if (received.size() != expected.size()) valid = false;
+            if (valid) {
+                normalized.add(message);
+                normalized.addAll(messages.subList(index + 1, end));
+            }
+            index = end;
+        }
+        return Collections.unmodifiableList(normalized);
     }
 }

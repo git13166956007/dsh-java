@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.function.Consumer;
 import java.util.concurrent.CompletableFuture;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class RunManager {
     private final RunStore store;
@@ -25,7 +26,7 @@ public final class RunManager {
         String id;
         synchronized (this) {
             id = UUID.randomUUID().toString();
-            RunData run = new RunData(id, spec.parentRunId(), spec.kind(), RunStatus.RUNNING, spec.conversationId(),
+            RunData run = new RunData(id, TenantContext.get(), spec.parentRunId(), spec.kind(), RunStatus.RUNNING, spec.conversationId(),
                     spec.planId(), spec.stepId(), spec.agentId(), spec.modelId(), Instant.now(), null, null, null);
             store.saveRun(run);
         }
@@ -96,6 +97,12 @@ public final class RunManager {
         return store.listEvents(runId).stream().map(RunEvent::from).toList();
     }
 
+    /** Events strictly after the supplied event id, used by resumable SSE clients. */
+    public synchronized List<RunEvent> eventsAfter(String runId, long afterEventId) throws Exception {
+        return store.listEvents(runId).stream().map(RunEvent::from)
+                .filter(event -> event.id() > afterEventId).toList();
+    }
+
     public synchronized int subAgentDepth(String parentRunId) throws Exception {
         int depth = 0;
         String current = parentRunId;
@@ -121,7 +128,7 @@ public final class RunManager {
         RunData current = store.listRuns().stream().filter(run -> run.id().equals(id)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("unknown run: " + id));
         if (current.status() == status || current.status().terminal()) return false;
-        RunData next = new RunData(current.id(), current.parentRunId(), current.kind(), status, current.conversationId(),
+        RunData next = new RunData(current.id(), current.tenantId(), current.parentRunId(), current.kind(), status, current.conversationId(),
                 current.planId(), current.stepId(), current.agentId(), current.modelId(), current.startedAt(),
                 status.terminal() ? Instant.now() : null, error, output);
         String eventKey = "lifecycle:" + eventType + ":" + store.listEvents(id).size();

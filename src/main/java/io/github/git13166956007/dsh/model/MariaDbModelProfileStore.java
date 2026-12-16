@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class MariaDbModelProfileStore implements ModelProfileStore {
     private final String jdbcUrl;
@@ -16,6 +17,10 @@ public final class MariaDbModelProfileStore implements ModelProfileStore {
 
     public MariaDbModelProfileStore(String jdbcUrl, String username, String password) {
         this(jdbcUrl, username, password, null);
+    }
+
+    public MariaDbModelProfileStore(String jdbcUrl, String username, String password, String masterKey, String previousMasterKey) {
+        this(jdbcUrl, username, password, masterKey);
     }
 
     public MariaDbModelProfileStore(String jdbcUrl, String username, String password, String masterKey) {
@@ -61,8 +66,8 @@ public final class MariaDbModelProfileStore implements ModelProfileStore {
                              + "(id, name, provider, base_url, model_name, api_key, proxy_host, proxy_port, enabled, active, "
                              + "fallback_model_id, supports_tools, supports_streaming, supports_vision, context_window, temperature, top_p, "
                              + "max_tokens, frequency_penalty, presence_penalty, timeout_seconds, request_options_json, "
-                             + "failover_policy, input_price_per_million_tokens, output_price_per_million_tokens) "
-                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                             + "failover_policy, input_price_per_million_tokens, output_price_per_million_tokens, tenant_id) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                              + "ON DUPLICATE KEY UPDATE name=VALUES(name), provider=VALUES(provider), "
                              + "base_url=VALUES(base_url), model_name=VALUES(model_name), api_key=VALUES(api_key), "
                              + "proxy_host=VALUES(proxy_host), proxy_port=VALUES(proxy_port), "
@@ -106,6 +111,7 @@ public final class MariaDbModelProfileStore implements ModelProfileStore {
             else statement.setDouble(24, profile.inputPricePerMillionTokens());
             if (profile.outputPricePerMillionTokens() == null) statement.setNull(25, java.sql.Types.DOUBLE);
             else statement.setDouble(25, profile.outputPricePerMillionTokens());
+            statement.setString(26, TenantContext.get());
             statement.executeUpdate();
         }
     }

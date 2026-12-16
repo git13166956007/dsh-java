@@ -20,12 +20,14 @@ import io.github.git13166956007.dsh.agent.MariaDbSubAgentProfileStore;
 import io.github.git13166956007.dsh.agent.SubAgentProfileRegistry;
 import io.github.git13166956007.dsh.agent.SubAgentProfileStore;
 import io.github.git13166956007.dsh.agent.SubAgentRunner;
+import io.github.git13166956007.dsh.agent.SubAgentProviderRegistry;
 import io.github.git13166956007.dsh.agent.SubAgentSessionStore;
 import io.github.git13166956007.dsh.agent.InMemorySubAgentSessionStore;
 import io.github.git13166956007.dsh.agent.MariaDbSubAgentSessionStore;
 import io.github.git13166956007.dsh.agent.SubAgentSessionManager;
 import io.github.git13166956007.dsh.agent.AgentRunRecovery;
 import io.github.git13166956007.dsh.core.DshRuntime;
+import io.github.git13166956007.dsh.core.RuntimeServices;
 import io.github.git13166956007.dsh.mcp.McpServerRegistry;
 import io.github.git13166956007.dsh.mcp.McpClientManager;
 import io.github.git13166956007.dsh.mcp.InMemoryMcpServerStore;
@@ -76,12 +78,40 @@ import io.github.git13166956007.dsh.core.scope.Scope;
 import io.github.git13166956007.dsh.event.MariaDbEventJournal;
 import io.github.git13166956007.dsh.tool.WorkspaceToolProvider;
 import io.github.git13166956007.dsh.tool.WorkspaceProcessToolProvider;
+import io.github.git13166956007.dsh.tool.SearchToolProvider;
+import io.github.git13166956007.dsh.tool.GitToolProvider;
+import io.github.git13166956007.dsh.tool.HttpFetchToolProvider;
+import io.github.git13166956007.dsh.tool.PatchToolProvider;
+import io.github.git13166956007.dsh.tool.WebSearchToolProvider;
+import io.github.git13166956007.dsh.tool.TodoToolProvider;
+import io.github.git13166956007.dsh.todo.TodoStore;
+import io.github.git13166956007.dsh.todo.InMemoryTodoStore;
+import io.github.git13166956007.dsh.todo.MariaDbTodoStore;
+import io.github.git13166956007.dsh.tool.ShellToolProvider;
+import io.github.git13166956007.dsh.tool.LspToolProvider;
+import io.github.git13166956007.dsh.team.TeamManager;
+import io.github.git13166956007.dsh.observability.TraceFilter;
+import io.github.git13166956007.dsh.observability.RunMetrics;
+import io.github.git13166956007.dsh.event.DeadLetterQueue;
+import io.github.git13166956007.dsh.model.ModelConnectionPool;
+import io.github.git13166956007.dsh.model.ExactTokenizer;
+import io.github.git13166956007.dsh.tool.ToolExecutionListener;
+import io.github.git13166956007.dsh.tool.DockerWorkspaceSandbox;
+import io.github.git13166956007.dsh.tool.HostWorkspaceSandbox;
+import io.github.git13166956007.dsh.tool.WorkspaceSandbox;
 import io.github.git13166956007.dsh.security.PermissionPolicyEngine;
+import io.github.git13166956007.dsh.security.AuditLogger;
+import io.github.git13166956007.dsh.security.AwsSecretsManagerKeyResolver;
+import io.github.git13166956007.dsh.security.MasterKeyResolver;
 import io.github.git13166956007.dsh.workspace.InMemoryWorkspaceStore;
 import io.github.git13166956007.dsh.workspace.MariaDbWorkspaceStore;
 import io.github.git13166956007.dsh.workspace.WorkspaceRegistry;
 import io.github.git13166956007.dsh.workspace.WorkspaceStore;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Set;
@@ -109,7 +139,7 @@ public class DshRuntimeConfiguration {
             runtime.install(new io.github.git13166956007.dsh.plugin.RuntimeServicePlugin<>(
                     "core.events", DshServices.EVENTS, runtime.events()));
             runtime.install(new io.github.git13166956007.dsh.plugin.RuntimeServicePlugin<>(
-                    "core.policy", DshServices.POLICY, new PermissionPolicyEngine()));
+                    "core.policy", DshServices.POLICY, permissionPolicyEngine(environment)));
             runtime.install(new io.github.git13166956007.dsh.plugin.RuntimeServicePlugin<>(
                     "core.conversations", DshServices.CONVERSATIONS, conversationStore));
             runtime.install(new io.github.git13166956007.dsh.plugin.RuntimeServicePlugin<>(
@@ -139,10 +169,12 @@ public class DshRuntimeConfiguration {
             runtime.install(new io.github.git13166956007.dsh.plugin.RuntimeServicePlugin<>(
                     "core.agent-loop", DshServices.AGENT_LOOP, agentLoop,
                     "core.tools", "core.models", "core.context", "core.runs"));
+            agentLoop.setServiceLeaser(runtime::leaseService);
             runtime.loadPlugins(Path.of(environment.getProperty("dsh.plugins.directory", "plugins")));
         } catch (Exception exception) {
             throw new IllegalStateException("failed to load DSH plugins", exception);
         }
+        runtime.events().setDeadLetterQueue(new DeadLetterQueue());
         runtime.start();
         return runtime;
     }
@@ -161,8 +193,9 @@ public class DshRuntimeConfiguration {
     }
 
     @Bean
-    public ToolRegistry toolRegistry(ObjectMapper objectMapper, ToolProfileStore profiles) {
-        ToolRegistry registry = new ToolRegistry(profiles);
+    public ToolRegistry toolRegistry(ObjectMapper objectMapper, ToolProfileStore profiles,
+                                     AuditLogger auditLogger) {
+        ToolRegistry registry = new ToolRegistry(profiles, new AuditingToolExecutionListener(auditLogger, objectMapper));
         ObjectNode noArguments = objectMapper.createObjectNode();
         noArguments.put("type", "object");
         registry.register(new ToolDefinition(
@@ -187,7 +220,97 @@ public class DshRuntimeConfiguration {
                                                                       WorkspaceRegistry workspaces,
                                                                       Environment environment) {
         boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.process.enabled", "false"));
-        WorkspaceProcessToolProvider provider = new WorkspaceProcessToolProvider(workspaces, objectMapper);
+        boolean sandboxEnabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.process.sandbox.enabled", "false"));
+        WorkspaceSandbox sandbox = sandboxEnabled ? new DockerWorkspaceSandbox(
+                environment.getProperty("dsh.tools.process.sandbox.image", "debian:stable-slim"),
+                environment.getProperty("dsh.tools.process.sandbox.memory", "256m"),
+                Double.parseDouble(environment.getProperty("dsh.tools.process.sandbox.cpus", "0.5")),
+                Boolean.parseBoolean(
+                        environment.getProperty("dsh.tools.process.sandbox.read-only-workspace", "false")))
+                : new HostWorkspaceSandbox();
+        WorkspaceProcessToolProvider provider = new WorkspaceProcessToolProvider(workspaces, objectMapper, sandbox);
+        if (enabled) provider.register(tools);
+        return provider;
+    }
+
+    @Bean
+    public SearchToolProvider searchToolProvider(ToolRegistry tools, ObjectMapper objectMapper,
+                                                  WorkspaceRegistry workspaces, Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.search.enabled", "false"));
+        SearchToolProvider provider = new SearchToolProvider(workspaces, objectMapper);
+        if (enabled) provider.register(tools);
+        return provider;
+    }
+
+    @Bean
+    public GitToolProvider gitToolProvider(ToolRegistry tools, ObjectMapper objectMapper,
+                                            WorkspaceRegistry workspaces, Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.git.enabled", "false"));
+        GitToolProvider provider = new GitToolProvider(workspaces, objectMapper);
+        if (enabled) provider.register(tools);
+        return provider;
+    }
+
+    @Bean
+    public HttpFetchToolProvider httpFetchToolProvider(ToolRegistry tools, ObjectMapper objectMapper,
+                                                       Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.fetch.enabled", "false"));
+        boolean allowPrivate = Boolean.parseBoolean(environment.getProperty("dsh.tools.fetch.allow-private-endpoints", "false"));
+        HttpFetchToolProvider provider = new HttpFetchToolProvider(objectMapper, allowPrivate);
+        if (enabled) provider.register(tools);
+        return provider;
+    }
+
+    @Bean
+    public PatchToolProvider patchToolProvider(ToolRegistry tools, ObjectMapper objectMapper,
+                                                WorkspaceRegistry workspaces, Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.patch.enabled", "false"));
+        PatchToolProvider provider = new PatchToolProvider(workspaces, objectMapper);
+        if (enabled) provider.register(tools);
+        return provider;
+    }
+
+    @Bean
+    public WebSearchToolProvider webSearchToolProvider(ToolRegistry tools, ObjectMapper mapper,
+                                                        Environment environment) {
+        String apiUrl = environment.getProperty("dsh.tools.search.api-url", "");
+        String apiKey = environment.getProperty("dsh.tools.search.api-key", "");
+        WebSearchToolProvider provider = new WebSearchToolProvider(mapper, apiUrl, apiKey);
+        provider.register(tools);
+        return provider;
+    }
+
+    @Bean
+    public TodoStore todoStore(Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.persistence.enabled", "false"));
+        if (!enabled) return new InMemoryTodoStore();
+        return new MariaDbTodoStore(
+                environment.getProperty("dsh.persistence.jdbc-url"),
+                environment.getProperty("dsh.persistence.username"),
+                environment.getProperty("dsh.persistence.password"));
+    }
+
+    @Bean
+    public TodoToolProvider todoToolProvider(ToolRegistry tools, ObjectMapper mapper, TodoStore todoStore) {
+        TodoToolProvider provider = new TodoToolProvider(mapper, todoStore);
+        provider.register(tools);
+        return provider;
+    }
+
+    @Bean(destroyMethod = "close")
+    public ShellToolProvider shellToolProvider(ToolRegistry tools, ObjectMapper mapper,
+                                                WorkspaceRegistry workspaces, Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.shell.enabled", "true"));
+        ShellToolProvider provider = new ShellToolProvider(workspaces, mapper);
+        if (enabled) provider.register(tools);
+        return provider;
+    }
+
+    @Bean
+    public LspToolProvider lspToolProvider(ToolRegistry tools, ObjectMapper mapper,
+                                            WorkspaceRegistry workspaces, Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.tools.lsp.enabled", "false"));
+        LspToolProvider provider = new LspToolProvider(workspaces, mapper);
         if (enabled) provider.register(tools);
         return provider;
     }
@@ -220,7 +343,7 @@ public class DshRuntimeConfiguration {
                 environment.getProperty("dsh.persistence.jdbc-url"),
                 environment.getProperty("dsh.persistence.username"),
                 environment.getProperty("dsh.persistence.password"),
-                environment.getProperty("dsh.security.secret-key", environment.getProperty("DSH_SECRET_KEY", "")));
+                secretKey(environment), previousSecretKey(environment));
     }
 
     @Bean
@@ -352,8 +475,14 @@ public class DshRuntimeConfiguration {
     }
 
     @Bean
-    public ChatModel chatModel(ObjectMapper objectMapper, ModelRegistry modelRegistry) {
-        return new ModelRouter(modelRegistry, objectMapper);
+    public ChatModel chatModel(ObjectMapper objectMapper, ModelRegistry modelRegistry, Environment environment) {
+        ModelRouter router = new ModelRouter(modelRegistry, objectMapper);
+        ModelConnectionPool pool = new ModelConnectionPool(
+                Integer.parseInt(environment.getProperty("dsh.model.pool.max-concurrent", "10")),
+                Integer.parseInt(environment.getProperty("dsh.model.pool.max-per-minute", "60")));
+        router.setConnectionPool(pool);
+        modelRegistry.setDefaultTokenizer(new ExactTokenizer());
+        return router;
     }
 
     @Bean
@@ -371,8 +500,10 @@ public class DshRuntimeConfiguration {
     }
 
     @Bean(destroyMethod = "close")
-    public AgentLoop agentLoop(Scope runtimeScope, Environment environment) {
-        return new AgentLoop(runtimeScope, Integer.parseInt(environment.getProperty("dsh.agent.max-turns", "8")));
+    public AgentLoop agentLoop(Scope runtimeScope, Environment environment, RunMetrics metrics) {
+        AgentLoop loop = new AgentLoop(runtimeScope, Integer.parseInt(environment.getProperty("dsh.agent.max-turns", "8")));
+        loop.setMetrics(metrics);
+        return loop;
     }
 
     @Bean
@@ -380,6 +511,11 @@ public class DshRuntimeConfiguration {
         SubAgentRunner runner = new SubAgentRunner(agentLoop, profiles, runs);
         agentLoop.setSubAgentRunner(runner);
         return runner;
+    }
+
+    @Bean
+    public SubAgentProviderRegistry subAgentProviderRegistry(SubAgentRunner runner) {
+        return new SubAgentProviderRegistry(runner);
     }
 
     @Bean
@@ -437,12 +573,82 @@ public class DshRuntimeConfiguration {
         if (!enabled) return new InMemoryMcpServerStore();
         return new MariaDbMcpServerStore(environment.getProperty("dsh.persistence.jdbc-url"),
                 environment.getProperty("dsh.persistence.username"), environment.getProperty("dsh.persistence.password"),
-                objectMapper, environment.getProperty("dsh.security.secret-key", environment.getProperty("DSH_SECRET_KEY", "")));
+                objectMapper, secretKey(environment), previousSecretKey(environment));
     }
 
     @Bean
     public McpServerRegistry mcpServerRegistry(McpServerStore store) {
         return new McpServerRegistry(store);
+    }
+
+    private static String secretKey(Environment environment) {
+        if (Boolean.parseBoolean(environment.getProperty("dsh.security.kms.enabled", "false"))) {
+            return masterKeyResolver(environment).currentKey().orElse("");
+        }
+        String configured = environment.getProperty("dsh.security.secret-key");
+        if (configured != null && !configured.isBlank()) return configured.trim();
+
+        configured = environment.getProperty("DSH_SECRET_KEY");
+        if (configured != null && !configured.isBlank()) return configured.trim();
+
+        String fileName = environment.getProperty("dsh.security.secret-key-file", ".dsh-secret-key");
+        try {
+            Path file = Path.of(fileName);
+            if (Files.isRegularFile(file)) return Files.readString(file).trim();
+        } catch (IOException | RuntimeException ignored) {
+            // Keep the existing empty-key behavior so SecretCipher reports the actionable configuration error.
+        }
+        return "";
+    }
+
+    private static String previousSecretKey(Environment environment) {
+        if (Boolean.parseBoolean(environment.getProperty("dsh.security.kms.enabled", "false"))) {
+            return masterKeyResolver(environment).previousKey().orElse("");
+        }
+        String configured = environment.getProperty("dsh.security.previous-secret-key");
+        if (configured != null && !configured.isBlank()) return configured.trim();
+        configured = environment.getProperty("DSH_PREVIOUS_SECRET_KEY");
+        if (configured != null && !configured.isBlank()) return configured.trim();
+        String fileName = environment.getProperty("dsh.security.previous-secret-key-file", ".dsh-previous-secret-key");
+        try {
+            Path file = Path.of(fileName);
+            if (Files.isRegularFile(file)) return Files.readString(file).trim();
+        } catch (IOException | RuntimeException ignored) {
+            // Rotation is optional; without the old key, legacy v1 records cannot be decrypted.
+        }
+        return "";
+    }
+
+    private static MasterKeyResolver masterKeyResolver(Environment environment) {
+        String provider = environment.getProperty("dsh.security.kms.provider", "aws-secrets-manager");
+        if (!"aws-secrets-manager".equals(provider)) {
+            throw new IllegalArgumentException("unsupported KMS provider: " + provider);
+        }
+        return new AwsSecretsManagerKeyResolver(
+                environment.getProperty("dsh.security.kms.current-secret-id"),
+                environment.getProperty("dsh.security.kms.current-secret-field", "secret"),
+                environment.getProperty("dsh.security.kms.previous-secret-id"),
+                environment.getProperty("dsh.security.kms.previous-secret-field", "secret"),
+                environment.getProperty("dsh.security.kms.region"),
+                environment.getProperty("dsh.security.kms.endpoint"));
+    }
+
+    private static PermissionPolicyEngine permissionPolicyEngine(Environment environment) {
+        List<PermissionPolicyEngine.RoleBinding> bindings = new ArrayList<PermissionPolicyEngine.RoleBinding>();
+        String configured = environment.getProperty("dsh.security.authorization.role-tool-bindings", "");
+        for (String entry : configured.split(";")) {
+            if (entry.isBlank()) continue;
+            String[] parts = entry.split(":");
+            if (parts.length != 3) {
+                throw new IllegalArgumentException(
+                        "role-tool-bindings must use role:tool-name:effect; invalid entry: " + entry);
+            }
+            bindings.add(new PermissionPolicyEngine.RoleBinding(parts[0].trim(), parts[1].trim(),
+                    parts[2].trim()));
+        }
+        boolean defaultDeny = Boolean.parseBoolean(
+                environment.getProperty("dsh.security.authorization.tools-default-deny", "false"));
+        return new PermissionPolicyEngine(defaultDeny, bindings);
     }
 
     @Bean
@@ -474,5 +680,19 @@ public class DshRuntimeConfiguration {
                 Boolean.parseBoolean(environment.getProperty("dsh.mcp.security.allow-private-endpoints", "false")));
         manager.restoreEnabled();
         return manager;
+    }
+    @Bean
+    public RunMetrics runMetrics(Environment environment) {
+        return new RunMetrics();
+    }
+
+    @Bean
+    public TeamManager teamManager() {
+        return new TeamManager();
+    }
+
+    @Bean
+    public RuntimeServices runtimeServices(DshRuntime runtime) {
+        return new RuntimeServices(runtime);
     }
 }

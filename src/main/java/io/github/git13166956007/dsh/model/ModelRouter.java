@@ -19,6 +19,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class ModelRouter implements ChatModel {
     private final ModelRegistry registry;
     private final ObjectMapper objectMapper;
+    private volatile ModelConnectionPool connectionPool;
+
+    public void setConnectionPool(ModelConnectionPool pool) { this.connectionPool = pool; }
 
     public ModelRouter(ModelRegistry registry, ObjectMapper objectMapper) {
         this.registry = registry;
@@ -44,11 +47,23 @@ public final class ModelRouter implements ChatModel {
     @Override
     public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> tools,
                                   String apiKey, String modelId) throws Exception {
+        return complete(messages, tools, apiKey, modelId, null);
+    }
+
+    @Override
+    public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> tools,
+                                  String apiKey, String modelId, String reasoningEffort) throws Exception {
         Exception lastFailure = null;
         for (ModelProfileData profile : registry.resolveCandidates(modelId)) {
             long started = System.nanoTime();
+            String profId = profile.id() != null ? profile.id() : (modelId != null ? modelId : "default");
+            if (connectionPool != null) {
+                if (!connectionPool.tryAcquireRateLimited(profId, 60000)) {
+                    throw new ModelQuotaException("rate limit exceeded for model: " + profId);
+                }
+            }
             try {
-                ModelResponse response = client(profile).complete(messages, effectiveTools(profile, tools), apiKey);
+                ModelResponse response = client(withReasoningEffort(profile, reasoningEffort)).complete(messages, effectiveTools(profile, tools), apiKey);
                 registry.recordSuccess(profile.id(), elapsedMs(started));
                 registry.recordUsage(profile.id(), messages, response);
                 return response;
@@ -57,6 +72,8 @@ public final class ModelRouter implements ChatModel {
                 if (!shouldFailover(profile, exception)) throw exception;
                 if (lastFailure != null) exception.addSuppressed(lastFailure);
                 lastFailure = exception;
+            } finally {
+                if (connectionPool != null) connectionPool.release(profId);
             }
         }
         throw lastFailure == null ? new IllegalStateException("no model candidates available") : lastFailure;
@@ -65,9 +82,17 @@ public final class ModelRouter implements ChatModel {
     @Override
     public ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> tools,
                                 String apiKey, String modelId, ModelStreamListener listener) throws Exception {
+        return stream(messages, tools, apiKey, modelId, null, listener);
+    }
+
+    @Override
+    public ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> tools,
+                                String apiKey, String modelId, String reasoningEffort,
+                                ModelStreamListener listener) throws Exception {
         Exception lastFailure = null;
         AtomicBoolean emitted = new AtomicBoolean(false);
         for (ModelProfileData profile : registry.resolveCandidates(modelId)) {
+            String profId = profile.id() != null ? profile.id() : (modelId != null ? modelId : "default");
             List<ToolDefinition> effectiveTools = effectiveTools(profile, tools);
             long started = System.nanoTime();
             try {
@@ -86,10 +111,10 @@ public final class ModelRouter implements ChatModel {
                 };
                 ModelResponse response;
                 if (!profile.supportsStreaming()) {
-                    response = client(profile).complete(messages, effectiveTools, apiKey);
+                    response = client(withReasoningEffort(profile, reasoningEffort)).complete(messages, effectiveTools, apiKey);
                     emitResponse(response, guardedListener);
                 } else {
-                    response = client(profile).stream(messages, effectiveTools, apiKey, guardedListener);
+                    response = client(withReasoningEffort(profile, reasoningEffort)).stream(messages, effectiveTools, apiKey, guardedListener);
                     // Some compatible endpoints return a normal JSON completion despite stream=true.
                     if (!emitted.get()) emitResponse(response, guardedListener);
                 }
@@ -102,6 +127,8 @@ public final class ModelRouter implements ChatModel {
                 if (emitted.get()) throw exception;
                 if (lastFailure != null) exception.addSuppressed(lastFailure);
                 lastFailure = exception;
+            } finally {
+                if (connectionPool != null) connectionPool.release(profId);
             }
         }
         throw lastFailure == null ? new IllegalStateException("no model candidates available") : lastFailure;
@@ -151,6 +178,42 @@ public final class ModelRouter implements ChatModel {
             throw new IllegalArgumentException("unsupported model provider: " + profile.provider());
         }
         return provider.create(profile, objectMapper);
+    }
+
+    private ModelProfileData withReasoningEffort(ModelProfileData profile, String effort) {
+        if (effort == null) return profile;
+        if (!java.util.Set.of("none", "minimal", "low", "medium", "high", "xhigh", "max").contains(effort)) {
+            throw new IllegalArgumentException("unsupported reasoning effort: " + effort);
+        }
+        if (!java.util.Set.of("openai", "openai_compatible", "deepseek").contains(profile.provider())) {
+            throw new IllegalArgumentException("model provider does not support per-request reasoning effort: " + profile.provider());
+        }
+        try {
+            tools.jackson.databind.node.ObjectNode options = profile.requestOptionsJson() == null
+                    || profile.requestOptionsJson().isBlank() ? objectMapper.createObjectNode()
+                    : (tools.jackson.databind.node.ObjectNode) objectMapper.readTree(profile.requestOptionsJson());
+            boolean deepSeek = "deepseek".equals(profile.provider())
+                    || profile.baseUrl() != null && "api.deepseek.com".equalsIgnoreCase(java.net.URI.create(profile.baseUrl()).getHost());
+            if (deepSeek) {
+                tools.jackson.databind.JsonNode currentThinking = options.path("thinking");
+                tools.jackson.databind.node.ObjectNode thinking = currentThinking.isObject()
+                        ? (tools.jackson.databind.node.ObjectNode) currentThinking : objectMapper.createObjectNode();
+                thinking.put("type", "none".equals(effort) ? "disabled" : "enabled");
+                options.set("thinking", thinking);
+                if ("none".equals(effort)) options.remove("reasoning_effort");
+                else options.put("reasoning_effort", effort);
+            } else {
+                options.put("reasoning_effort", effort);
+            }
+            return new ModelProfileData(profile.id(), profile.name(), profile.provider(), profile.baseUrl(), profile.model(),
+                    profile.apiKey(), profile.proxyHost(), profile.proxyPort(), profile.enabled(), profile.active(),
+                    profile.supportsTools(), profile.supportsStreaming(), profile.supportsVision(), profile.contextWindow(),
+                    profile.temperature(), profile.topP(), profile.maxTokens(), profile.frequencyPenalty(), profile.presencePenalty(),
+                    profile.timeoutSeconds(), objectMapper.writeValueAsString(options), profile.fallbackModelId(), profile.failoverPolicy(),
+                    profile.inputPricePerMillionTokens(), profile.outputPricePerMillionTokens());
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("invalid model request options", exception);
+        }
     }
 
     private void registerBuiltInProviders() {

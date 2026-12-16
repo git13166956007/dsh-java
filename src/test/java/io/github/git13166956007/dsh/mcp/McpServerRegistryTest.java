@@ -83,6 +83,24 @@ class McpServerRegistryTest {
     }
 
     @Test
+    void partialUpdatesPreserveAllSecretValues() {
+        InMemoryMcpServerStore store = new InMemoryMcpServerStore();
+        McpServerRegistry registry = new McpServerRegistry(store);
+        McpServerInfo created = registry.create("partial-update", "streamable_http",
+                "https://example.test/mcp?key=query-secret&version=1", null, List.of(),
+                "AMAP_API_KEY", Map.of("Authorization", "Bearer header-secret"),
+                Map.of("API_KEY", "environment-secret"));
+
+        registry.update(created.id(), null, null, null, null, null, null,
+                null, null, null, false);
+
+        McpServerSecrets restored = registry.credentials(created.id());
+        assertEquals("Bearer header-secret", restored.headers().get("Authorization"));
+        assertEquals("environment-secret", restored.environment().get("API_KEY"));
+        assertEquals("query-secret", restored.queryParameters().get("key"));
+    }
+
+    @Test
     void treatsApiKeyQueryNamesAsSensitive() {
         McpServerRegistry registry = new McpServerRegistry();
         McpServerInfo created = registry.create("apikey-secured", "sse",

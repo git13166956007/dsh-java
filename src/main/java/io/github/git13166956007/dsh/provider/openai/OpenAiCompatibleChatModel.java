@@ -319,7 +319,7 @@ public final class OpenAiCompatibleChatModel implements ChatModel {
 
     private ArrayNode messagesJson(List<ChatMessage> messages) {
         ArrayNode result = objectMapper.createArrayNode();
-        for (ChatMessage message : messages) {
+        for (ChatMessage message : ChatMessage.normalizeForModel(messages)) {
             ObjectNode item = result.addObject();
             item.put("role", message.role().value());
             if (message.content() == null) item.putNull("content");

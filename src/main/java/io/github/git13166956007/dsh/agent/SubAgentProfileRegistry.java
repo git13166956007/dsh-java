@@ -13,25 +13,30 @@ public final class SubAgentProfileRegistry {
     private final int defaultMaxTurns;
     private final Map<String, SubAgentProfileData> profiles = new LinkedHashMap<String, SubAgentProfileData>();
     private final Map<String, Set<String>> activeReservations = new LinkedHashMap<String, Set<String>>();
+    private String loadedTenant;
 
     public SubAgentProfileRegistry(SubAgentProfileStore store, int defaultMaxTurns) {
         if (defaultMaxTurns < 1) throw new IllegalArgumentException("defaultMaxTurns must be positive");
         this.store = store;
         this.defaultMaxTurns = defaultMaxTurns;
+        this.loadedTenant = io.github.git13166956007.dsh.security.TenantContext.get();
         try { profiles.putAll(index(store.list())); }
         catch (Exception exception) { throw new IllegalStateException("failed to load sub-agent profiles", exception); }
     }
 
     public synchronized List<SubAgentProfile> list() {
+        reloadForCurrentTenant();
         return profiles.values().stream().map(SubAgentProfile::from).toList();
     }
 
     public synchronized SubAgentProfile find(String id) {
+        reloadForCurrentTenant();
         SubAgentProfileData profile = profiles.get(id);
         return profile == null ? null : SubAgentProfile.from(profile);
     }
 
     public synchronized SubAgentProfileData resolve(String id) {
+        reloadForCurrentTenant();
         SubAgentProfileData profile = profiles.get(id);
         if (profile == null) throw new IllegalArgumentException("unknown sub-agent profile: " + id);
         if (!profile.enabled()) throw new IllegalStateException("sub-agent profile is disabled: " + id);
@@ -39,6 +44,7 @@ public final class SubAgentProfileRegistry {
     }
 
     public synchronized List<SubAgentProfile> delegableProfiles() {
+        reloadForCurrentTenant();
         return profiles.values().stream()
                 .filter(profile -> profile.enabled() && profile.mode() == AgentMode.EXECUTION)
                 .map(SubAgentProfile::from)
@@ -46,10 +52,12 @@ public final class SubAgentProfileRegistry {
     }
 
     public synchronized int activeRunCount(String id) {
+        reloadForCurrentTenant();
         return activeReservations.getOrDefault(id, Set.of()).size();
     }
 
     public synchronized void reserve(String id, String runId) {
+        reloadForCurrentTenant();
         SubAgentProfileData profile = resolve(id);
         if (runId == null || runId.isBlank()) throw new IllegalArgumentException("run id must not be blank");
         Set<String> reservations = activeReservations.computeIfAbsent(id, ignored -> new HashSet<String>());
@@ -60,6 +68,7 @@ public final class SubAgentProfileRegistry {
     }
 
     public synchronized void release(String id, String runId) {
+        reloadForCurrentTenant();
         Set<String> reservations = activeReservations.get(id);
         if (reservations == null) return;
         reservations.remove(runId);
@@ -96,6 +105,7 @@ public final class SubAgentProfileRegistry {
                                                 Integer maxDepth, Integer priority, Double costWeight,
                                                 Integer maxConcurrentRuns, List<String> capabilityTags,
                                                 Map<String, String> permissions) {
+        reloadForCurrentTenant();
         SubAgentProfileData profile = new SubAgentProfileData(UUID.randomUUID().toString(), required(name, "name"),
                 mode == null ? AgentMode.CHAT : mode, blankToNull(modelId), systemPrompt == null ? "" : systemPrompt.trim(),
                 validMaxTurns(maxTurns == null ? defaultMaxTurns : maxTurns), normalizeList(allowedToolNames, "tool"),
@@ -141,6 +151,7 @@ public final class SubAgentProfileRegistry {
                                                 Integer timeoutSeconds, Integer maxDepth, Integer priority,
                                                 Double costWeight, Integer maxConcurrentRuns,
                                                 List<String> capabilityTags, Map<String, String> permissions) {
+        reloadForCurrentTenant();
         SubAgentProfileData current = resolveExisting(id);
         SubAgentProfileData updated = new SubAgentProfileData(id, name == null ? current.name() : required(name, "name"),
                 mode == null ? current.mode() : mode, modelId == null ? current.modelId() : blankToNull(modelId),
@@ -162,6 +173,7 @@ public final class SubAgentProfileRegistry {
     }
 
     public synchronized boolean delete(String id) {
+        reloadForCurrentTenant();
         if (!profiles.containsKey(id)) return false;
         try { store.delete(id); profiles.remove(id); return true; }
         catch (Exception exception) { throw new IllegalStateException("failed to delete sub-agent profile", exception); }
@@ -182,6 +194,18 @@ public final class SubAgentProfileRegistry {
         Map<String, SubAgentProfileData> result = new LinkedHashMap<String, SubAgentProfileData>();
         for (SubAgentProfileData profile : values) result.put(profile.id(), profile);
         return result;
+    }
+
+    private void reloadForCurrentTenant() {
+        String tenant = io.github.git13166956007.dsh.security.TenantContext.get();
+        if (tenant.equals(loadedTenant)) return;
+        try {
+            profiles.clear();
+            profiles.putAll(index(store.list()));
+            loadedTenant = tenant;
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to reload sub-agent profiles for tenant: " + tenant, exception);
+        }
     }
 
     private static List<String> normalizeList(List<String> values, String type) {

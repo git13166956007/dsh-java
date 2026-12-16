@@ -138,6 +138,28 @@ class AdaptivePlanServiceTest {
     }
 
     @Test
+    void explicitWorkerSpecCreatesDynamicWorkerBeforeMatchingExistingProfiles() throws Exception {
+        ChatModel model = (messages, definitions) -> new ModelResponse(
+                "{\"title\":\"Ephemeral diagnosis\",\"goal\":\"Inspect one concern\",\"steps\":[{"
+                        + "\"title\":\"Dedicated diagnosis\",\"instruction\":\"Inspect the concern\",\"worker\":{"
+                        + "\"name\":\"Task-only diagnosis worker\",\"systemPrompt\":\"Only inspect this task\","
+                        + "\"maxDepth\":0,\"maxConcurrentRuns\":1}}]}",
+                List.of(), "stop");
+        SubAgentProfileRegistry subAgents = new SubAgentProfileRegistry(new InMemorySubAgentProfileStore(), 8);
+        subAgents.create("Existing matching worker", AgentMode.EXECUTION, null, "Inspect the concern", 4,
+                List.of(), List.of(), true);
+        AdaptivePlanService service = new AdaptivePlanService(AgentTestSupport.loop(model, new ToolRegistry(), 2),
+                new PlanRegistry(new InMemoryPlanStore()), subAgents, new ObjectMapper());
+
+        Plan plan = service.create("Inspect the concern", null, null, null, false, 1, 1, true);
+
+        var worker = subAgents.find(plan.steps().get(0).subAgentId());
+        assertEquals("Task-only diagnosis worker", worker.name());
+        assertEquals(0, worker.maxDepth());
+        assertEquals(1, worker.maxConcurrentRuns());
+    }
+
+    @Test
     void preservesDependenciesGeneratedByThePlanningAgent() throws Exception {
         ChatModel model = (messages, definitions) -> new ModelResponse(
                 "{\"title\":\"Build task\",\"goal\":\"Build and verify\",\"steps\":["

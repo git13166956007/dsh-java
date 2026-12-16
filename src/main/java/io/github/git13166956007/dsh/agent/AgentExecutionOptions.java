@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import io.github.git13166956007.dsh.security.ApprovalMode;
 
 public record AgentExecutionOptions(
         String modelId,
@@ -15,7 +16,8 @@ public record AgentExecutionOptions(
         int maxToolCalls,
         int timeoutSeconds,
         int maxDepth,
-        Map<String, String> permissions) {
+        Map<String, String> permissions,
+        ApprovalMode approvalMode) {
     public AgentExecutionOptions(String modelId, AgentMode mode, String systemPrompt, int maxTurns,
                                  Set<String> allowedToolNames, Set<String> skillIds) {
         this(modelId, mode, systemPrompt, maxTurns, allowedToolNames, skillIds, 64, 300, 4);
@@ -31,6 +33,7 @@ public record AgentExecutionOptions(
                 : Collections.unmodifiableSet(new LinkedHashSet<String>(allowedToolNames));
         skillIds = skillIds == null ? null : Collections.unmodifiableSet(new LinkedHashSet<String>(skillIds));
         permissions = permissions == null ? Map.of() : Map.copyOf(permissions);
+        if (approvalMode == null) approvalMode = ApprovalMode.REQUEST_APPROVAL;
     }
 
     public AgentExecutionOptions(String modelId, AgentMode mode, String systemPrompt, int maxTurns,
@@ -38,5 +41,12 @@ public record AgentExecutionOptions(
                                  int timeoutSeconds, int maxDepth) {
         this(modelId, mode, systemPrompt, maxTurns, allowedToolNames, skillIds, maxToolCalls,
                 timeoutSeconds, maxDepth, Map.of());
+    }
+
+    public AgentExecutionOptions(String modelId, AgentMode mode, String systemPrompt, int maxTurns,
+                                 Set<String> allowedToolNames, Set<String> skillIds, int maxToolCalls,
+                                 int timeoutSeconds, int maxDepth, Map<String, String> permissions) {
+        this(modelId, mode, systemPrompt, maxTurns, allowedToolNames, skillIds, maxToolCalls,
+                timeoutSeconds, maxDepth, permissions, ApprovalMode.REQUEST_APPROVAL);
     }
 }

@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class MariaDbSkillStateStore implements SkillStateStore {
     private final String jdbcUrl;
@@ -20,13 +21,21 @@ public final class MariaDbSkillStateStore implements SkillStateStore {
         ensureSchema();
     }
 
+    private static String tenantId() {
+        return TenantContext.get();
+    }
+
     @Override
     public Map<String, Boolean> list() throws SQLException {
         Map<String, Boolean> result = new LinkedHashMap<String, Boolean>();
         try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement("SELECT skill_id, enabled FROM dsh_skill_state");
-             ResultSet rows = statement.executeQuery()) {
-            while (rows.next()) result.put(rows.getString("skill_id"), rows.getBoolean("enabled"));
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT skill_id, enabled FROM dsh_skill_state WHERE tenant_id=?");
+        ) {
+            statement.setString(1, tenantId());
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) result.put(rows.getString("skill_id"), rows.getBoolean("enabled"));
+            }
         }
         return result;
     }
@@ -35,9 +44,10 @@ public final class MariaDbSkillStateStore implements SkillStateStore {
     public void save(String skillId, boolean enabled) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
-                     "INSERT INTO dsh_skill_state (skill_id, enabled) VALUES (?, ?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)")) {
+                     "INSERT INTO dsh_skill_state (skill_id, enabled, tenant_id) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)")) {
             statement.setString(1, skillId);
             statement.setBoolean(2, enabled);
+            statement.setString(3, tenantId());
             statement.executeUpdate();
         }
     }
@@ -45,8 +55,10 @@ public final class MariaDbSkillStateStore implements SkillStateStore {
     @Override
     public void delete(String skillId) {
         try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement("DELETE FROM dsh_skill_state WHERE skill_id = ?")) {
+             PreparedStatement statement = connection.prepareStatement(
+                     "DELETE FROM dsh_skill_state WHERE skill_id=? AND tenant_id=?")) {
             statement.setString(1, skillId);
+            statement.setString(2, tenantId());
             statement.executeUpdate();
         } catch (SQLException exception) {
             throw new IllegalStateException("failed to delete skill state", exception);
@@ -56,10 +68,21 @@ public final class MariaDbSkillStateStore implements SkillStateStore {
     private void ensureSchema() {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
-                     "CREATE TABLE IF NOT EXISTS dsh_skill_state (skill_id VARCHAR(255) NOT NULL PRIMARY KEY, "
+                     "CREATE TABLE IF NOT EXISTS dsh_skill_state (skill_id VARCHAR(255) NOT NULL, "
+                             + "tenant_id VARCHAR(128) NOT NULL DEFAULT 'default', "
                              + "enabled BOOLEAN NOT NULL, updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) "
-                             + "ON UPDATE CURRENT_TIMESTAMP(3)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
+                             + "ON UPDATE CURRENT_TIMESTAMP(3), PRIMARY KEY (skill_id, tenant_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
             statement.executeUpdate();
+            try (PreparedStatement alter = connection.prepareStatement(
+                    "ALTER TABLE dsh_skill_state ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(128) NOT NULL DEFAULT 'default'")) {
+                alter.executeUpdate();
+            }
+            try (PreparedStatement alter = connection.prepareStatement(
+                    "ALTER TABLE dsh_skill_state DROP PRIMARY KEY, ADD PRIMARY KEY (skill_id, tenant_id)")) {
+                alter.executeUpdate();
+            } catch (SQLException ignored) {
+                // Primary key may already be composite.
+            }
         } catch (SQLException exception) {
             throw new IllegalStateException("failed to initialize skill state schema", exception);
         }

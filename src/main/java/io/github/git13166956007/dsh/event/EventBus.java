@@ -26,10 +26,14 @@ public final class EventBus implements AutoCloseable {
     private final ExecutorService executor;
     private final EventJournal journal;
     private final ObjectMapper objectMapper;
+    private volatile DeadLetterQueue dlq;
 
     public EventBus() {
         this(null);
     }
+
+    public void setDeadLetterQueue(DeadLetterQueue dlq) { this.dlq = dlq; }
+    public DeadLetterQueue deadLetterQueue() { return dlq; }
 
     public EventBus(EventJournal journal) {
         this.journal = journal;
@@ -97,13 +101,17 @@ public final class EventBus implements AutoCloseable {
             return outcome;
         } catch (Exception exception) {
             journal(new EventRecord(key.name(), event, null, false, null, exception.toString(), Instant.now()));
+            if (dlq != null) dlq.record(key.name(), event, "waterfall exception", exception);
             throw exception;
         }
     }
 
     public <T> T rewrite(EventKey<T> key, T event) throws Exception {
         EventOutcome<T> outcome = waterfall(key, event);
-        if (!outcome.accepted()) throw new EventRejectedException(key, outcome.reason());
+        if (!outcome.accepted()) {
+            if (dlq != null) dlq.record(key.name(), event, outcome.reason(), null);
+            throw new EventRejectedException(key, outcome.reason());
+        }
         return outcome.value();
     }
 

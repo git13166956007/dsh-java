@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import io.github.git13166956007.dsh.security.TenantContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -29,8 +30,9 @@ public final class MariaDbAgentProfileStore implements AgentProfileStore {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id, name, mode, model_id, system_prompt, max_turns, max_tool_calls, timeout_seconds, max_depth, enabled, active, allowed_tools_json, skill_ids_json, permissions_json "
-                             + "FROM dsh_agent_profile ORDER BY created_at, id");
-             ResultSet rows = statement.executeQuery()) {
+                             + "FROM dsh_agent_profile WHERE tenant_id=? ORDER BY created_at, id")) {
+            statement.setString(1, TenantContext.get());
+            try (ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
                 result.add(new AgentProfileData(rows.getString("id"), rows.getString("name"),
                         AgentMode.parse(rows.getString("mode")), rows.getString("model_id"),
@@ -41,6 +43,7 @@ public final class MariaDbAgentProfileStore implements AgentProfileStore {
                         readMap(rows.getString("permissions_json"))));
             }
         }
+        }
         return result;
     }
 
@@ -49,8 +52,8 @@ public final class MariaDbAgentProfileStore implements AgentProfileStore {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
                      "INSERT INTO dsh_agent_profile "
-                             + "(id, name, mode, model_id, system_prompt, max_turns, max_tool_calls, timeout_seconds, max_depth, enabled, active, allowed_tools_json, skill_ids_json, permissions_json) "
-                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                             + "(id, name, mode, model_id, system_prompt, max_turns, max_tool_calls, timeout_seconds, max_depth, enabled, active, allowed_tools_json, skill_ids_json, permissions_json, tenant_id) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                              + "ON DUPLICATE KEY UPDATE name=VALUES(name), mode=VALUES(mode), "
                              + "model_id=VALUES(model_id), system_prompt=VALUES(system_prompt), "
                              + "max_turns=VALUES(max_turns), max_tool_calls=VALUES(max_tool_calls), "
@@ -71,6 +74,7 @@ public final class MariaDbAgentProfileStore implements AgentProfileStore {
             statement.setString(12, write(profile.allowedToolNames()));
             statement.setString(13, write(profile.skillIds()));
             statement.setString(14, write(profile.permissions()));
+            statement.setString(15, TenantContext.get());
             statement.executeUpdate();
         }
     }
@@ -79,8 +83,9 @@ public final class MariaDbAgentProfileStore implements AgentProfileStore {
     public void delete(String id) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement(
-                     "DELETE FROM dsh_agent_profile WHERE id = ?")) {
+                     "DELETE FROM dsh_agent_profile WHERE id = ? AND tenant_id=?")) {
             statement.setString(1, id);
+            statement.setString(2, TenantContext.get());
             statement.executeUpdate();
         }
     }
@@ -105,6 +110,7 @@ public final class MariaDbAgentProfileStore implements AgentProfileStore {
             addColumn(connection, "allowed_tools_json TEXT NULL");
             addColumn(connection, "skill_ids_json TEXT NULL");
             addColumn(connection, "permissions_json TEXT NULL");
+            addColumn(connection, "tenant_id VARCHAR(128) NOT NULL DEFAULT 'default'");
         } catch (SQLException exception) {
             throw new IllegalStateException("failed to initialize agent profile schema", exception);
         }

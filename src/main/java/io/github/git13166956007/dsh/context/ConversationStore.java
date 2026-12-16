@@ -50,26 +50,20 @@ public interface ConversationStore {
         if (!exists(conversationId)) throw new IllegalArgumentException("unknown conversation: " + conversationId);
         String forkedId = open(null, title);
         SessionEventLog sourceLog = eventLog();
-        if (sourceLog != null) {
-            List<SessionEvent> events = sourceLog.read(conversationId);
-            int start = -1;
-            for (int index = 0; index < events.size(); index++) {
-                if (SessionEventTypes.CREATED.equals(events.get(index).type())) start = index;
-            }
-            if (start >= 0) {
-                for (int index = start + 1; index < events.size(); index++) {
-                    SessionEvent event = events.get(index);
-                    if (!SessionEventTypes.DELETED.equals(event.type())
-                            && !SessionEventTypes.RENAMED.equals(event.type())) {
-                        sourceLog.append(forkedId, event.type(), event.payload());
-                    }
-                }
-                return forkedId;
+        if (sourceLog == null) throw new UnsupportedOperationException("conversation fork requires an event log");
+        List<SessionEvent> events = sourceLog.read(conversationId);
+        int start = -1;
+        for (int index = 0; index < events.size(); index++) {
+            if (SessionEventTypes.CREATED.equals(events.get(index).type())) start = index;
+        }
+        if (start < 0) throw new IllegalStateException("conversation has no creation event: " + conversationId);
+        for (int index = start + 1; index < events.size(); index++) {
+            SessionEvent event = events.get(index);
+            if (!SessionEventTypes.DELETED.equals(event.type())
+                    && !SessionEventTypes.RENAMED.equals(event.type())) {
+                sourceLog.append(forkedId, event.type(), event.payload());
             }
         }
-        for (ChatMessage message : replay(conversationId)) append(forkedId, message);
-        ConversationSummary summary = loadSummary(conversationId);
-        if (summary != null) saveSummary(forkedId, summary);
         return forkedId;
     }
 

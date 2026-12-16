@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,6 +29,7 @@ class WorkspaceProcessToolProviderTest {
             assertThrows(ToolApprovalRequiredException.class, () -> registry.execute("workspace_exec", arguments));
             JsonNode result = mapper.readTree(registry.executeApproved("workspace_exec", arguments, null));
             assertEquals(0, result.path("exitCode").asInt());
+            assertEquals("host", result.path("sandbox").asText());
             assertEquals("hello", result.path("output").asText());
         }
     }
@@ -55,5 +59,32 @@ class WorkspaceProcessToolProviderTest {
             assertEquals(true, result.path("timedOut").asBoolean());
             assertEquals(-1, result.path("exitCode").asInt());
         }
+    }
+
+    @Test
+    void dockerSandboxValidatesIsolationArgumentsWithoutUsingAShell() {
+        DockerWorkspaceSandbox sandbox = new DockerWorkspaceSandbox("debian:stable-slim", "256m", 0.5, false);
+        assertEquals("docker", sandbox.id());
+        IllegalArgumentException invalidMemory = assertThrows(IllegalArgumentException.class,
+                () -> new DockerWorkspaceSandbox("debian:stable-slim", "256", 0.5, false));
+        assertTrue(invalidMemory.getMessage().contains("sandbox memory"));
+        IllegalArgumentException invalidCpus = assertThrows(IllegalArgumentException.class,
+                () -> new DockerWorkspaceSandbox("debian:stable-slim", "256m", 0, true));
+        assertTrue(invalidCpus.getMessage().contains("sandbox cpus"));
+    }
+
+    @Test
+    void dockerSandboxAddsReadOnlyMountOnlyWhenConfigured() {
+        DockerWorkspaceSandbox readOnly = new DockerWorkspaceSandbox(
+                "debian:stable-slim", "256m", 0.5, true);
+        DockerWorkspaceSandbox writable = new DockerWorkspaceSandbox(
+                "debian:stable-slim", "256m", 0.5, false);
+
+        assertThat(readOnly.buildCommand(List.of("printf", "hello"), root)).contains(
+                "--volume=" + root.toAbsolutePath().normalize() + ":/workspace:ro");
+        assertThat(writable.buildCommand(List.of("printf", "hello"), root)).contains(
+                "--volume=" + root.toAbsolutePath().normalize() + ":/workspace");
+        assertThat(writable.buildCommand(List.of("printf", "hello"), root)).doesNotContain(
+                "--volume=" + root.toAbsolutePath().normalize() + ":/workspace:ro");
     }
 }

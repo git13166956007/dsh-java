@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import io.github.git13166956007.dsh.security.TenantContext;
 
 public final class InMemoryRunStore implements RunStore {
     private final Map<String, RunData> runs = new LinkedHashMap<String, RunData>();
@@ -14,7 +15,9 @@ public final class InMemoryRunStore implements RunStore {
 
     @Override
     public synchronized List<RunData> listRuns() {
-        return runs.values().stream().sorted(Comparator.comparing(RunData::startedAt).reversed()).toList();
+        String tenant = TenantContext.get();
+        return runs.values().stream().filter(run -> tenant.equals(run.tenantId()))
+                .sorted(Comparator.comparing(RunData::startedAt).reversed()).toList();
     }
 
     @Override
@@ -30,7 +33,8 @@ public final class InMemoryRunStore implements RunStore {
     @Override
     public synchronized boolean compareAndSetStatus(RunData expected, RunData next) {
         RunData current = runs.get(expected.id());
-        if (current == null || current.status() != expected.status()) return false;
+        if (current == null || !TenantContext.get().equals(current.tenantId())
+                || current.status() != expected.status()) return false;
         runs.put(next.id(), next);
         return true;
     }
@@ -45,7 +49,8 @@ public final class InMemoryRunStore implements RunStore {
     public synchronized RunEventSaveResult compareAndSetStatusAndEventResult(RunData expected, RunData next,
                                                                                 RunEventData event) {
         RunData current = runs.get(expected.id());
-        if (current == null || current.status() != expected.status()) return null;
+        if (current == null || !TenantContext.get().equals(current.tenantId())
+                || current.status() != expected.status()) return null;
         RunEventSaveResult saved = saveEventResult(event);
         runs.put(next.id(), next);
         return saved;

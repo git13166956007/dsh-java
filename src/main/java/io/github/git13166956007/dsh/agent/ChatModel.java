@@ -17,6 +17,12 @@ public interface ChatModel {
         return complete(messages, tools, apiKey);
     }
 
+    default ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> tools,
+                                   String apiKey, String modelId, String reasoningEffort) throws Exception {
+        if (reasoningEffort != null) throw new IllegalArgumentException("this model provider does not support per-request reasoning effort");
+        return complete(messages, tools, apiKey, modelId);
+    }
+
     default ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> tools,
                                  String apiKey, ModelStreamListener listener) throws Exception {
         return complete(messages, tools, apiKey);
@@ -25,6 +31,13 @@ public interface ChatModel {
     default ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> tools,
                                  String apiKey, String modelId, ModelStreamListener listener) throws Exception {
         return stream(messages, tools, apiKey, listener);
+    }
+
+    default ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> tools,
+                                 String apiKey, String modelId, String reasoningEffort,
+                                 ModelStreamListener listener) throws Exception {
+        if (reasoningEffort != null) throw new IllegalArgumentException("this model provider does not support per-request reasoning effort");
+        return stream(messages, tools, apiKey, modelId, listener);
     }
 
     default ModelTokenizer tokenizer(String modelId) {

@@ -15,11 +15,14 @@ import io.github.git13166956007.dsh.core.profile.RuntimeProfile;
 import io.github.git13166956007.dsh.core.scope.Scope;
 import io.github.git13166956007.dsh.event.EventBus;
 import io.github.git13166956007.dsh.plugin.DshServices;
+import io.github.git13166956007.dsh.plugin.PluginLease;
+import io.github.git13166956007.dsh.service.ServiceKey;
 import io.github.git13166956007.dsh.security.PermissionPolicyEngine;
+import io.github.git13166956007.dsh.security.SecurityContext;
 import io.github.git13166956007.dsh.security.PolicyDecision;
 import io.github.git13166956007.dsh.security.PolicyEngine;
 import io.github.git13166956007.dsh.security.PolicyRequest;
-import io.github.git13166956007.dsh.service.ServiceKey;
+import io.github.git13166956007.dsh.security.ApprovalMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,9 +41,12 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import io.github.git13166956007.dsh.tool.ToolDefinition;
+import io.github.git13166956007.dsh.tool.ToolExecutionContext;
+import io.github.git13166956007.dsh.observability.RunMetrics;
 
 public final class AgentLoop implements AutoCloseable {
     private static final String DELEGATE_TOOL = "delegate_to_subagent";
+    private static final int MIN_PLANNING_TURNS = 24;
     private final ObjectMapper objectMapper;
     private final int maxTurns;
     private final ExecutorService asyncExecutor = Executors.newCachedThreadPool();
@@ -50,8 +56,13 @@ public final class AgentLoop implements AutoCloseable {
     private final Map<String, Future<?>> activeRuns = new ConcurrentHashMap<String, Future<?>>();
     private final Map<String, Thread> activeThreads = new ConcurrentHashMap<String, Thread>();
     private final java.util.Set<String> cancelledRuns = ConcurrentHashMap.newKeySet();
+    private final Map<String, AgentState> runStates = new ConcurrentHashMap<String, AgentState>();
+    private final Map<String, AgentInbox> runInboxes = new ConcurrentHashMap<String, AgentInbox>();
+    private final Map<String, List<AgentTurn>> runTurns = new ConcurrentHashMap<String, List<AgentTurn>>();
     private volatile Scope runtimeScope;
     private final ThreadLocal<Scope> executionScopes = new ThreadLocal<Scope>();
+    private volatile java.util.function.Function<ServiceKey<?>, PluginLease> serviceLeaser;
+    private volatile RunMetrics metrics;
 
     public AgentLoop(Scope runtimeScope, int maxTurns) {
         this(runtimeScope, maxTurns, null);
@@ -68,6 +79,39 @@ public final class AgentLoop implements AutoCloseable {
     public void setSubAgentRunner(SubAgentRunner subAgents) {
         this.subAgents = subAgents;
     }
+
+    public void setMetrics(RunMetrics metrics) { this.metrics = metrics; }
+
+    public void setServiceLeaser(java.util.function.Function<ServiceKey<?>, PluginLease> serviceLeaser) {
+        this.serviceLeaser = serviceLeaser;
+    }
+
+    /** Returns the current state of a run, or IDLE if unknown. */
+    public AgentState runState(String runId) {
+        return runStates.getOrDefault(runId, AgentState.IDLE);
+    }
+
+    /** Returns the inbox for a run, creating one if necessary. */
+    public List<AgentTurn> runTurnHistory(String runId) {
+        return runTurns.getOrDefault(runId, List.of());
+    }
+
+    public AgentInbox inbox(String runId) {
+        return runInboxes.computeIfAbsent(runId, id -> new AgentInbox());
+    }
+
+    /** Sends a steering message to a running Agent. */
+    public boolean steer(String runId, String message) {
+        AgentInbox inbox = runInboxes.get(runId);
+        if (inbox == null) return false;
+        AgentState state = runStates.getOrDefault(runId, AgentState.IDLE);
+        if (state.terminal()) return false;
+        String id = UUID.randomUUID().toString();
+        if (runId != null) runStates.put(runId, AgentState.STEERING);
+        return inbox.send(new AgentInbox.InboxMessage(id, message, "user"));
+    }
+
+
 
     public String run(String prompt) throws Exception {
         return runDetailed(prompt).answer();
@@ -108,8 +152,24 @@ public final class AgentLoop implements AutoCloseable {
                                       String modelId, String agentId, AgentMode modeOverride,
                                       String memoryNamespace, String memorySubjectKey,
                                       AgentRunContext context) throws Exception {
+        return runDetailed(prompt, apiKey, history, modelId, agentId, modeOverride,
+                memoryNamespace, memorySubjectKey, context, ApprovalMode.REQUEST_APPROVAL);
+    }
+
+    public AgentRunResult runDetailed(String prompt, String apiKey, List<ChatMessage> history,
+                                      String modelId, String agentId, AgentMode modeOverride,
+                                      String memoryNamespace, String memorySubjectKey,
+                                      AgentRunContext context, ApprovalMode approvalMode) throws Exception {
+        return runDetailed(prompt, apiKey, history, modelId, agentId, modeOverride, memoryNamespace,
+                memorySubjectKey, context, approvalMode, null);
+    }
+
+    public AgentRunResult runDetailed(String prompt, String apiKey, List<ChatMessage> history,
+                                      String modelId, String agentId, AgentMode modeOverride,
+                                      String memoryNamespace, String memorySubjectKey,
+                                      AgentRunContext context, ApprovalMode approvalMode, String reasoningEffort) throws Exception {
         return runResolved(prompt, apiKey, history,
-                options(modelId, agentId, modeOverride, memoryNamespace, memorySubjectKey), context);
+                options(modelId, agentId, modeOverride, memoryNamespace, memorySubjectKey, approvalMode).withReasoningEffort(reasoningEffort), context);
     }
 
     public AgentRunResult runDetailed(String prompt, String apiKey, List<ChatMessage> history,
@@ -118,7 +178,7 @@ public final class AgentLoop implements AutoCloseable {
         return runResolved(prompt, apiKey, history, new RunOptions(executionOptions.modelId(), executionOptions.mode(),
                 executionOptions.maxTurns(), executionOptions.systemPrompt(), executionOptions.allowedToolNames(),
                 executionOptions.skillIds(), executionOptions.maxToolCalls(), executionOptions.timeoutSeconds(),
-                executionOptions.maxDepth(), null, null, null, executionOptions.permissions()), AgentRunContext.standalone());
+                executionOptions.maxDepth(), null, null, null, executionOptions.permissions(), executionOptions.approvalMode()), AgentRunContext.standalone());
     }
 
     public AgentRunResult runDetailed(String prompt, String apiKey, List<ChatMessage> history,
@@ -157,12 +217,15 @@ public final class AgentLoop implements AutoCloseable {
                                         RunOptions options, AgentRunContext context) throws Exception {
         persistAsyncRequest(runId, prompt, history, options);
         CompletableFuture<AgentRunResult> result = new CompletableFuture<AgentRunResult>();
+        String tenant = io.github.git13166956007.dsh.security.TenantContext.get();
         Future<?> task = asyncExecutor.submit(() -> {
+            io.github.git13166956007.dsh.security.TenantContext.set(tenant);
             try {
                 result.complete(runResolved(prompt, apiKey, history, options, context, runId));
             } catch (Throwable exception) {
                 result.completeExceptionally(exception);
             } finally {
+                io.github.git13166956007.dsh.security.TenantContext.clear();
                 activeRuns.remove(runId);
                 cancelledRuns.remove(runId);
             }
@@ -183,7 +246,9 @@ public final class AgentLoop implements AutoCloseable {
     private AgentRunResult runResolved(String prompt, String apiKey, List<ChatMessage> history,
                                        RunOptions options, AgentRunContext context, String runId) throws Exception {
         if (runId != null) activeThreads.put(runId, Thread.currentThread());
+        List<PluginLease> leases = new ArrayList<PluginLease>();
         try {
+            acquireServiceLeases(leases);
             Scope scope = openExecutionScope(context, options, runId);
             executionScopes.set(scope);
             emitRunEvent(runId, options, AgentEvents.Phase.STARTED, null);
@@ -193,15 +258,29 @@ public final class AgentLoop implements AutoCloseable {
             ExecutionBudget budget = new ExecutionBudget(options);
             ChatModel activeModel = model();
             messages.add(ChatMessage.system(systemPrompt(options, prompt, context)));
-            messages.addAll(history);
+            messages.addAll(ChatMessage.normalizeForModel(history));
             messages.add(ChatMessage.user(prompt));
             List<ToolDefinition> definitions = definitions(options);
 
-            for (int turn = 0; turn < options.maxTurns(); turn++) {
+            List<AgentTurn> turns = runId != null ? runTurns.computeIfAbsent(runId, k -> new ArrayList<>()) : null;
+            // maxTurns is kept as a compatibility setting for persisted profiles. It is not a
+            // task-length limit: productive long-running work continues until completion or until
+            // an explicit resource budget (time/tool calls) is exhausted.
+            for (int turn = 0; ; turn++) {
                 budget.check();
+                List<AgentInbox.InboxMessage> steering = drainInbox(runId);
+                for (AgentInbox.InboxMessage msg : steering) {
+                    messages.add(ChatMessage.user("[steering] " + msg.content()));
+                }
+                if (runId != null) runStates.put(runId, AgentState.MODEL_CALLING);
                 emitRunEvent(runId, options, AgentEvents.Phase.MODEL_REQUESTED, "turn=" + turn);
+                AgentTurn currentTurn = new AgentTurn(turn);
+                if (turns != null) turns.add(currentTurn);
+                currentTurn.beginAttempt(0);
                 ModelResponse response = complete(activeModel, runId, messages, definitions, apiKey, options.modelId(), budget);
+                budget.observeModelTurn(response);
                 recordEvent(runId, "model_response", response.content());
+                currentTurn.modelResponseReceived();
                 ChatMessage assistantMessage = ChatMessage.assistant(response.content(), response.toolCalls(),
                         response.reasoningContent());
                 messages.add(assistantMessage);
@@ -209,6 +288,7 @@ public final class AgentLoop implements AutoCloseable {
                 if (hasModelOutput(response)) {
                     trace.add(AgentTraceEvent.model(response.content(), response));
                 }
+                currentTurn.complete();
                 if (response.toolCalls().isEmpty()) {
                     String answer = response.content() == null ? "" : response.content();
                     finishRun(runId, answer);
@@ -216,24 +296,31 @@ public final class AgentLoop implements AutoCloseable {
                     return new AgentRunResult(answer, trace, turn + 1, runId, null, conversationMessages);
                 }
 
+                if (runId != null) runStates.put(runId, AgentState.TOOL_EXECUTING);
                 for (ToolCall call : response.toolCalls()) {
-                    budget.beforeToolCall();
+                    AgentTurn.TurnStep step = currentTurn.addStep(call);
                     recordEvent(runId, "tool_call", call.name() + " " + call.arguments());
                     String result;
-                    try {
-                        call = rewriteToolCall(runId, call);
+                    call = rewriteToolCall(runId, call);
+                    result = budget.cachedToolResult(call);
+                    if (result == null) {
+                        budget.beforeToolCall();
                         emitRunEvent(runId, options, AgentEvents.Phase.TOOL_REQUESTED, call.name());
-                        result = executeTool(call, options, apiKey, runId, budget);
+                    }
+                    try {
+                        if (result == null) {
+                            result = executeTool(call, options, apiKey, runId, budget);
+                        }
                     } catch (SubAgentApprovalRequiredException exception) {
                         PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments(),
                                 exception.pendingResult().runId());
                         String approvalRunId = pauseForApproval(runId, messages, trace, turn + 1, options, apiKey,
-                                definitions, budget, approval);
+                                definitions, budget, approval, remainingCalls(response.toolCalls(), call));
                         return new AgentRunResult("", trace, turn + 1, approvalRunId, approval, conversationMessages);
                     } catch (ToolApprovalRequiredException exception) {
                         PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments());
                         String approvalRunId = pauseForApproval(runId, messages, trace, turn + 1, options, apiKey,
-                                definitions, budget, approval);
+                                definitions, budget, approval, remainingCalls(response.toolCalls(), call));
                         return new AgentRunResult("", trace, turn + 1, approvalRunId, approval, conversationMessages);
                     } catch (EventBus.EventRejectedException exception) {
                         throw exception;
@@ -241,16 +328,17 @@ public final class AgentLoop implements AutoCloseable {
                         result = "Tool execution failed: " + exception.getMessage();
                     }
                     result = rewriteToolResult(runId, call, result);
+                    budget.rememberToolResult(call, result);
                     recordEvent(runId, "tool_result", call.name() + " " + result);
                     trace.add(AgentTraceEvent.tool(call.name(), call.arguments(), result));
+                    step.complete(result);
                     ChatMessage toolMessage = ChatMessage.tool(call.id(), result);
                     messages.add(toolMessage);
                     conversationMessages.add(toolMessage);
                     emitRunEvent(runId, options, AgentEvents.Phase.TOOL_COMPLETED, call.name());
                 }
+                budget.finishModelTurn();
             }
-
-            throw new IllegalStateException("agent exceeded max turns: " + options.maxTurns());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             cancelRun(runId);
@@ -268,7 +356,28 @@ public final class AgentLoop implements AutoCloseable {
             Scope scope = executionScopes.get();
             executionScopes.remove();
             if (scope != null) scope.close();
+            for (int index = leases.size() - 1; index >= 0; index--) {
+                try { leases.get(index).close(); } catch (Exception ignored) { }
+            }
         }
+    }
+
+    private void acquireServiceLeases(List<PluginLease> leases) {
+        java.util.function.Function<ServiceKey<?>, PluginLease> leaser = serviceLeaser;
+        if (leaser == null) return;
+        for (ServiceKey<?> key : List.of(DshServices.TOOLS, DshServices.CHAT_MODEL, DshServices.CONTEXT)) {
+            try { leases.add(leaser.apply(key)); } catch (Exception exception) {
+                releaseLeases(leases);
+                throw new IllegalStateException("failed to lease runtime service for agent run", exception);
+            }
+        }
+    }
+
+    private static void releaseLeases(List<PluginLease> leases) {
+        for (int index = leases.size() - 1; index >= 0; index--) {
+            try { leases.get(index).close(); } catch (Exception ignored) { }
+        }
+        leases.clear();
     }
 
     private static void validatePrompt(String prompt) {
@@ -352,7 +461,7 @@ public final class AgentLoop implements AutoCloseable {
         if (bus != null) request = bus.rewrite(AgentEvents.MODEL_REQUEST, request);
         AgentEvents.ModelRequest finalRequest = request;
         ModelResponse response = runWithBudget(() -> activeModel.complete(finalRequest.messages(), finalRequest.tools(),
-                finalRequest.apiKey(), finalRequest.modelId()), budget);
+                finalRequest.apiKey(), finalRequest.modelId(), budget.reasoningEffort), budget);
         if (bus != null) response = bus.rewrite(AgentEvents.MODEL_RESPONSE,
                 new AgentEvents.ModelResponseEvent(runId, response)).response();
         return response;
@@ -376,7 +485,7 @@ public final class AgentLoop implements AutoCloseable {
         };
         AgentEvents.ModelRequest finalRequest = request;
         ModelResponse response = runWithBudget(() -> activeModel.stream(finalRequest.messages(), finalRequest.tools(),
-                finalRequest.apiKey(), finalRequest.modelId(), streamListener), budget);
+                finalRequest.apiKey(), finalRequest.modelId(), budget.reasoningEffort, streamListener), budget);
         if (bus != null) response = bus.rewrite(AgentEvents.MODEL_RESPONSE,
                 new AgentEvents.ModelResponseEvent(runId, response)).response();
         return response;
@@ -406,7 +515,8 @@ public final class AgentLoop implements AutoCloseable {
     private static RunOptions runOptions(AgentExecutionOptions options, AgentRunContext context) {
         return new RunOptions(options.modelId(), options.mode(), options.maxTurns(), options.systemPrompt(),
                 options.allowedToolNames(), options.skillIds(), options.maxToolCalls(), options.timeoutSeconds(),
-                options.maxDepth(), null, null, context == null ? null : context.agentId(), options.permissions());
+                options.maxDepth(), null, null, context == null ? null : context.agentId(), options.permissions(),
+                options.approvalMode());
     }
 
     public AgentRunResult runStreaming(String prompt, String apiKey, AgentStreamListener listener) throws Exception {
@@ -442,11 +552,30 @@ public final class AgentLoop implements AutoCloseable {
                                        String modelId, String agentId, AgentMode modeOverride,
                                        String memoryNamespace, String memorySubjectKey,
                                        AgentRunContext context, AgentStreamListener listener) throws Exception {
+        return runStreaming(prompt, apiKey, history, modelId, agentId, modeOverride,
+                memoryNamespace, memorySubjectKey, context, ApprovalMode.REQUEST_APPROVAL, listener);
+    }
+
+    public AgentRunResult runStreaming(String prompt, String apiKey, List<ChatMessage> history,
+                                       String modelId, String agentId, AgentMode modeOverride,
+                                       String memoryNamespace, String memorySubjectKey,
+                                       AgentRunContext context, ApprovalMode approvalMode,
+                                       AgentStreamListener listener) throws Exception {
+        return runStreaming(prompt, apiKey, history, modelId, agentId, modeOverride, memoryNamespace,
+                memorySubjectKey, context, approvalMode, null, listener);
+    }
+
+    public AgentRunResult runStreaming(String prompt, String apiKey, List<ChatMessage> history,
+                                       String modelId, String agentId, AgentMode modeOverride,
+                                       String memoryNamespace, String memorySubjectKey,
+                                       AgentRunContext context, ApprovalMode approvalMode, String reasoningEffort,
+                                       AgentStreamListener listener) throws Exception {
         if (prompt == null || prompt.trim().isEmpty()) {
             throw new IllegalArgumentException("prompt must not be blank");
         }
 
-        RunOptions options = effectiveOptions(options(modelId, agentId, modeOverride, memoryNamespace, memorySubjectKey));
+        RunOptions options = effectiveOptions(options(modelId, agentId, modeOverride, memoryNamespace, memorySubjectKey,
+                approvalMode).withReasoningEffort(reasoningEffort));
         String runId = beginRun(options, context);
         if (runId != null) activeThreads.put(runId, Thread.currentThread());
         try {
@@ -459,13 +588,22 @@ public final class AgentLoop implements AutoCloseable {
             ExecutionBudget budget = new ExecutionBudget(options);
             ChatModel activeModel = model();
             messages.add(ChatMessage.system(systemPrompt(options, prompt, context)));
-            messages.addAll(history);
+            messages.addAll(ChatMessage.normalizeForModel(history));
             messages.add(ChatMessage.user(prompt));
             List<ToolDefinition> definitions = definitions(options);
 
-            for (int turn = 0; turn < options.maxTurns(); turn++) {
+            List<AgentTurn> turns = runId != null ? runTurns.computeIfAbsent(runId, k -> new ArrayList<>()) : null;
+            for (int turn = 0; ; turn++) {
                 budget.check();
+                List<AgentInbox.InboxMessage> steering = drainInbox(runId);
+                for (AgentInbox.InboxMessage msg : steering) {
+                    messages.add(ChatMessage.user("[steering] " + msg.content()));
+                }
+                if (runId != null) runStates.put(runId, AgentState.MODEL_CALLING);
                 emitRunEvent(runId, options, AgentEvents.Phase.MODEL_REQUESTED, "turn=" + turn);
+                AgentTurn currentTurn = new AgentTurn(turn);
+                if (turns != null) turns.add(currentTurn);
+                currentTurn.beginAttempt(0);
                 ModelResponse response = stream(activeModel, runId, messages, definitions, apiKey, options.modelId(),
                         new AgentStreamListener() {
                             @Override public void onText(String delta) {
@@ -479,7 +617,9 @@ public final class AgentLoop implements AutoCloseable {
                             @Override public void onToolCall(ToolCall call) { }
                             @Override public void onToolResult(AgentTraceEvent result) { }
                         }, budget);
+                budget.observeModelTurn(response);
                 recordEvent(runId, "model_response", response.content());
+                currentTurn.modelResponseReceived();
                 ChatMessage assistantMessage = ChatMessage.assistant(response.content(), response.toolCalls(),
                         response.reasoningContent());
                 messages.add(assistantMessage);
@@ -487,6 +627,7 @@ public final class AgentLoop implements AutoCloseable {
                 if (hasModelOutput(response)) {
                     trace.add(AgentTraceEvent.model(response.content(), response));
                 }
+                currentTurn.complete();
                 if (response.toolCalls().isEmpty()) {
                     String answer = response.content() == null ? "" : response.content();
                     finishRun(runId, answer);
@@ -494,25 +635,32 @@ public final class AgentLoop implements AutoCloseable {
                     return new AgentRunResult(answer, trace, turn + 1, runId, null, conversationMessages);
                 }
 
+                if (runId != null) runStates.put(runId, AgentState.TOOL_EXECUTING);
                 for (ToolCall call : response.toolCalls()) {
-                    budget.beforeToolCall();
+                    AgentTurn.TurnStep step = currentTurn.addStep(call);
                     recordEvent(runId, "tool_call", call.name() + " " + call.arguments());
                     String result;
-                    try {
-                        call = rewriteToolCall(runId, call);
+                    call = rewriteToolCall(runId, call);
+                    result = budget.cachedToolResult(call);
+                    if (result == null) {
+                        budget.beforeToolCall();
                         emitRunEvent(runId, options, AgentEvents.Phase.TOOL_REQUESTED, call.name());
                         listener.onToolCall(call);
-                        result = executeTool(call, options, apiKey, runId, budget);
+                    }
+                    try {
+                        if (result == null) {
+                            result = executeTool(call, options, apiKey, runId, budget);
+                        }
                     } catch (SubAgentApprovalRequiredException exception) {
                         PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments(),
                                 exception.pendingResult().runId());
                         String approvalRunId = pauseForApproval(runId, messages, trace, turn + 1, options, apiKey,
-                                definitions, budget, approval);
+                                definitions, budget, approval, remainingCalls(response.toolCalls(), call));
                         return new AgentRunResult("", trace, turn + 1, approvalRunId, approval, conversationMessages);
                     } catch (ToolApprovalRequiredException exception) {
                         PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments());
                         String approvalRunId = pauseForApproval(runId, messages, trace, turn + 1, options, apiKey,
-                                definitions, budget, approval);
+                                definitions, budget, approval, remainingCalls(response.toolCalls(), call));
                         return new AgentRunResult("", trace, turn + 1, approvalRunId, approval, conversationMessages);
                     } catch (EventBus.EventRejectedException exception) {
                         throw exception;
@@ -520,6 +668,7 @@ public final class AgentLoop implements AutoCloseable {
                         result = "Tool execution failed: " + exception.getMessage();
                     }
                     result = rewriteToolResult(runId, call, result);
+                    budget.rememberToolResult(call, result);
                     AgentTraceEvent event = AgentTraceEvent.tool(call.name(), call.arguments(), result);
                     recordEvent(runId, "tool_result", call.name() + " " + result);
                     trace.add(event);
@@ -529,9 +678,8 @@ public final class AgentLoop implements AutoCloseable {
                     messages.add(toolMessage);
                     conversationMessages.add(toolMessage);
                 }
+                budget.finishModelTurn();
             }
-
-            throw new IllegalStateException("agent exceeded max turns: " + options.maxTurns());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             cancelRun(runId);
@@ -557,8 +705,21 @@ public final class AgentLoop implements AutoCloseable {
     }
 
     public AgentRunResult resumeApproval(String runId, boolean approved, String requestApiKey) throws Exception {
+        return resumeApprovalInternal(runId, approved, requestApiKey, null);
+    }
+
+    /** Resumes a paused run as a live stream, including model deltas and subsequent tool events. */
+    public AgentRunResult resumeApprovalStreaming(String runId, boolean approved, String requestApiKey,
+                                                  AgentStreamListener listener) throws Exception {
+        if (listener == null) throw new IllegalArgumentException("stream listener must not be null");
+        return resumeApprovalInternal(runId, approved, requestApiKey, listener);
+    }
+
+    private AgentRunResult resumeApprovalInternal(String runId, boolean approved, String requestApiKey,
+                                                   AgentStreamListener listener) throws Exception {
         if (runId == null || runId.isBlank()) throw new IllegalArgumentException("runId must not be blank");
         PendingExecution pending = pendingApprovals.remove(runId);
+                runStates.remove(runId);
         if (pending == null) pending = restoreContinuation(runId);
         if (pending == null) throw new IllegalArgumentException("run is not awaiting tool approval: " + runId);
         String effectiveApiKey = blankToNull(requestApiKey);
@@ -578,7 +739,8 @@ public final class AgentLoop implements AutoCloseable {
                     PendingToolApproval nextApproval = new PendingToolApproval(pending.approval.toolCallId(),
                             pending.approval.toolName(), pending.approval.arguments(), child.runId());
                     pauseForApproval(pending.runId, pending.messages, pending.trace, pending.nextTurn,
-                            pending.options, pending.apiKey, pending.definitions, pending.budget, nextApproval);
+                            pending.options, pending.apiKey, pending.definitions, pending.budget, nextApproval,
+                            pending.remainingCalls);
                     return new AgentRunResult("", pending.trace, pending.nextTurn, pending.runId, nextApproval);
                 }
                 result = delegationResult(pending.approval.arguments(), child);
@@ -591,18 +753,30 @@ public final class AgentLoop implements AutoCloseable {
                         pending.approval.arguments()), pending.options, pending.runId, true);
                 try {
                     PendingExecution approvedPending = pending;
-                    result = runWithBudget(() -> toolRegistry().executeApproved(approvedPending.approval.toolName(),
-                            approvedPending.approval.arguments(), approvedPending.options.allowedToolNames()),
+                    result = runWithBudget(() -> executeRegisteredTool(
+                            approvedPending.approval.toolName(),
+                            approvedPending.approval.arguments(),
+                            approvedPending.options.allowedToolNames(),
+                            approvedPending.options, approvedPending.runId),
                             approvedPending.budget);
                 } catch (Exception exception) {
                     result = "Tool execution failed: " + exception.getMessage();
                 }
             }
             recordEvent(runId, "tool_result", pending.approval.toolName() + " " + result);
-            pending.trace.add(AgentTraceEvent.tool(pending.approval.toolName(), pending.approval.arguments(), result));
+            pending.budget.rememberToolResult(new ToolCall(pending.approval.toolCallId(),
+                    pending.approval.toolName(), pending.approval.arguments()), result);
+            AgentTraceEvent toolEvent = AgentTraceEvent.tool(pending.approval.toolName(),
+                    pending.approval.arguments(), result);
+            pending.trace.add(toolEvent);
+            if (listener != null) listener.onToolResult(toolEvent);
             ChatMessage toolMessage = ChatMessage.tool(pending.approval.toolCallId(), result);
             pending.messages.add(toolMessage);
-            return continueDetailed(pending, new ArrayList<ChatMessage>(List.of(toolMessage)));
+            List<ChatMessage> conversationMessages = new ArrayList<ChatMessage>(List.of(toolMessage));
+            AgentRunResult remainingResult = continueRemainingCalls(pending, pending.remainingCalls,
+                    conversationMessages, listener);
+            if (remainingResult != null) return remainingResult;
+            return continueDetailed(pending, conversationMessages, listener);
         } catch (Exception exception) {
             failRun(runId, exception);
             throw exception;
@@ -620,6 +794,14 @@ public final class AgentLoop implements AutoCloseable {
         return removed;
     }
 
+    /** Returns the next action requiring confirmation without consuming the continuation. */
+    public PendingToolApproval pendingApproval(String runId) throws Exception {
+        if (runId == null || runId.isBlank()) return null;
+        PendingExecution pending = pendingApprovals.get(runId);
+        if (pending == null) pending = restoreContinuation(runId);
+        return pending == null ? null : pending.approval;
+    }
+
     /** Interrupts a live run and marks it cancelled without turning it into a failure. */
     public boolean cancel(String runId) {
         if (runId == null || runId.isBlank()) return false;
@@ -633,32 +815,94 @@ public final class AgentLoop implements AutoCloseable {
         boolean pending = pendingApprovals.containsKey(runId);
         if (!cancelled && !pending) return false;
         cancelledRuns.add(runId);
+        if (runId != null) runStates.put(runId, AgentState.CANCELLED);
         cancelPendingApproval(runId);
+        if (runId != null) runStates.put(runId, AgentState.CANCELLED);
         cancelRun(runId);
         return cancelled;
     }
 
-    private AgentRunResult continueDetailed(PendingExecution pending, List<ChatMessage> conversationMessages) throws Exception {
+    private AgentRunResult continueDetailed(PendingExecution pending, List<ChatMessage> conversationMessages,
+                                            AgentStreamListener listener) throws Exception {
         Scope existing = executionScopes.get();
         if (existing == null && runtimeScope != null) {
             Scope scope = openExecutionScope(AgentRunContext.standalone(), pending.options, pending.runId);
             executionScopes.set(scope);
             try {
-                return continueDetailedInScope(pending, conversationMessages);
+                return continueDetailedInScope(pending, conversationMessages, listener);
             } finally {
                 executionScopes.remove();
                 scope.close();
             }
         }
-        return continueDetailedInScope(pending, conversationMessages);
+        return continueDetailedInScope(pending, conversationMessages, listener);
     }
 
-    private AgentRunResult continueDetailedInScope(PendingExecution pending, List<ChatMessage> conversationMessages) throws Exception {
-        for (int turn = pending.nextTurn; turn < pending.options.maxTurns(); turn++) {
+    /**
+     * Finishes calls that followed the paused call in the same model turn before asking the model
+     * for another plan. This keeps a multi-tool model turn atomic across approval pauses.
+     */
+    private AgentRunResult continueRemainingCalls(PendingExecution pending, List<ToolCall> calls,
+                                                  List<ChatMessage> conversationMessages,
+                                                  AgentStreamListener listener) throws Exception {
+        for (int index = 0; index < calls.size(); index++) {
+            ToolCall call = rewriteToolCall(pending.runId, calls.get(index));
+            recordEvent(pending.runId, "tool_call", call.name() + " " + call.arguments());
+            String result = pending.budget.cachedToolResult(call);
+            if (result == null) {
+                pending.budget.beforeToolCall();
+                emitRunEvent(pending.runId, pending.options, AgentEvents.Phase.TOOL_REQUESTED, call.name());
+                if (listener != null) listener.onToolCall(call);
+            }
+            try {
+                if (result == null) {
+                    result = executeTool(call, pending.options, pending.apiKey, pending.runId, pending.budget);
+                }
+            } catch (SubAgentApprovalRequiredException exception) {
+                PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments(),
+                        exception.pendingResult().runId());
+                pauseForApproval(pending.runId, pending.messages, pending.trace, pending.nextTurn,
+                        pending.options, pending.apiKey, pending.definitions, pending.budget, approval,
+                        calls.subList(index + 1, calls.size()));
+                return new AgentRunResult("", pending.trace, pending.nextTurn, pending.runId, approval,
+                        conversationMessages);
+            } catch (ToolApprovalRequiredException exception) {
+                PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments());
+                pauseForApproval(pending.runId, pending.messages, pending.trace, pending.nextTurn,
+                        pending.options, pending.apiKey, pending.definitions, pending.budget, approval,
+                        calls.subList(index + 1, calls.size()));
+                return new AgentRunResult("", pending.trace, pending.nextTurn, pending.runId, approval,
+                        conversationMessages);
+            } catch (EventBus.EventRejectedException exception) {
+                throw exception;
+            } catch (Exception exception) {
+                result = "Tool execution failed: " + exception.getMessage();
+            }
+            result = rewriteToolResult(pending.runId, call, result);
+            pending.budget.rememberToolResult(call, result);
+            recordEvent(pending.runId, "tool_result", call.name() + " " + result);
+            AgentTraceEvent event = AgentTraceEvent.tool(call.name(), call.arguments(), result);
+            pending.trace.add(event);
+            if (listener != null) listener.onToolResult(event);
+            ChatMessage toolMessage = ChatMessage.tool(call.id(), result);
+            pending.messages.add(toolMessage);
+            conversationMessages.add(toolMessage);
+            emitRunEvent(pending.runId, pending.options, AgentEvents.Phase.TOOL_COMPLETED, call.name());
+        }
+        return null;
+    }
+
+    private AgentRunResult continueDetailedInScope(PendingExecution pending, List<ChatMessage> conversationMessages,
+                                                   AgentStreamListener listener) throws Exception {
+        for (int turn = pending.nextTurn; ; turn++) {
             pending.budget.check();
             emitRunEvent(pending.runId, pending.options, AgentEvents.Phase.MODEL_REQUESTED, "turn=" + turn);
-            ModelResponse response = complete(model(), pending.runId, pending.messages, pending.definitions,
-                    pending.apiKey, pending.options.modelId(), pending.budget);
+            ModelResponse response = listener == null
+                    ? complete(model(), pending.runId, pending.messages, pending.definitions,
+                            pending.apiKey, pending.options.modelId(), pending.budget)
+                    : stream(model(), pending.runId, pending.messages, pending.definitions,
+                            pending.apiKey, pending.options.modelId(), listener, pending.budget);
+            pending.budget.observeModelTurn(response);
             recordEvent(pending.runId, "model_response", response.content());
             ChatMessage assistantMessage = ChatMessage.assistant(response.content(), response.toolCalls(),
                     response.reasoningContent());
@@ -674,23 +918,31 @@ public final class AgentLoop implements AutoCloseable {
                 return new AgentRunResult(answer, pending.trace, turn + 1, pending.runId, null, conversationMessages);
             }
             for (ToolCall call : response.toolCalls()) {
-                pending.budget.beforeToolCall();
                 recordEvent(pending.runId, "tool_call", call.name() + " " + call.arguments());
                 String result;
-                try {
-                    call = rewriteToolCall(pending.runId, call);
+                call = rewriteToolCall(pending.runId, call);
+                result = pending.budget.cachedToolResult(call);
+                if (result == null) {
+                    pending.budget.beforeToolCall();
                     emitRunEvent(pending.runId, pending.options, AgentEvents.Phase.TOOL_REQUESTED, call.name());
-                    result = executeTool(call, pending.options, pending.apiKey, pending.runId, pending.budget);
+                    if (listener != null) listener.onToolCall(call);
+                }
+                try {
+                    if (result == null) {
+                        result = executeTool(call, pending.options, pending.apiKey, pending.runId, pending.budget);
+                    }
                 } catch (SubAgentApprovalRequiredException exception) {
                     PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments(),
                             exception.pendingResult().runId());
+                    List<ToolCall> remaining = remainingCalls(response.toolCalls(), call);
                     pauseForApproval(pending.runId, pending.messages, pending.trace, turn + 1, pending.options,
-                            pending.apiKey, pending.definitions, pending.budget, approval);
+                            pending.apiKey, pending.definitions, pending.budget, approval, remaining);
                     return new AgentRunResult("", pending.trace, turn + 1, pending.runId, approval, conversationMessages);
                 } catch (ToolApprovalRequiredException exception) {
                     PendingToolApproval approval = new PendingToolApproval(call.id(), call.name(), call.arguments());
+                    List<ToolCall> remaining = remainingCalls(response.toolCalls(), call);
                     pauseForApproval(pending.runId, pending.messages, pending.trace, turn + 1, pending.options,
-                            pending.apiKey, pending.definitions, pending.budget, approval);
+                            pending.apiKey, pending.definitions, pending.budget, approval, remaining);
                     return new AgentRunResult("", pending.trace, turn + 1, pending.runId, approval, conversationMessages);
                 } catch (EventBus.EventRejectedException exception) {
                     throw exception;
@@ -698,24 +950,30 @@ public final class AgentLoop implements AutoCloseable {
                     result = "Tool execution failed: " + exception.getMessage();
                 }
                 result = rewriteToolResult(pending.runId, call, result);
+                pending.budget.rememberToolResult(call, result);
                 recordEvent(pending.runId, "tool_result", call.name() + " " + result);
                 pending.trace.add(AgentTraceEvent.tool(call.name(), call.arguments(), result));
+                if (listener != null) {
+                    listener.onToolResult(pending.trace.get(pending.trace.size() - 1));
+                }
                 ChatMessage toolMessage = ChatMessage.tool(call.id(), result);
                 pending.messages.add(toolMessage);
                 conversationMessages.add(toolMessage);
                 emitRunEvent(pending.runId, pending.options, AgentEvents.Phase.TOOL_COMPLETED, call.name());
             }
+            pending.budget.finishModelTurn();
         }
-        throw new IllegalStateException("agent exceeded max turns: " + pending.options.maxTurns());
     }
 
     private String pauseForApproval(String runId, List<ChatMessage> messages, List<AgentTraceEvent> trace,
                                     int nextTurn, RunOptions options, String apiKey,
                                     List<io.github.git13166956007.dsh.tool.ToolDefinition> definitions,
-                                    ExecutionBudget budget, PendingToolApproval approval) throws Exception {
+                                    ExecutionBudget budget, PendingToolApproval approval,
+                                    List<ToolCall> remainingCalls) throws Exception {
         String actualRunId = runId == null ? UUID.randomUUID().toString() : runId;
         PendingExecution pending = new PendingExecution(actualRunId, messages, trace, nextTurn, options, apiKey,
-                definitions, budget, approval);
+                definitions, budget, approval, remainingCalls == null ? List.of() : remainingCalls);
+        runStates.put(actualRunId, AgentState.WAITING_APPROVAL);
         pendingApprovals.put(actualRunId, pending);
         persistContinuation(pending);
         if (runManager() != null) {
@@ -724,10 +982,19 @@ public final class AgentLoop implements AutoCloseable {
         return actualRunId;
     }
 
+    private static List<ToolCall> remainingCalls(List<ToolCall> calls, ToolCall current) {
+        if (calls == null || calls.isEmpty()) return List.of();
+        int index = calls.indexOf(current);
+        if (index < 0 || index + 1 >= calls.size()) return List.of();
+        return List.copyOf(calls.subList(index + 1, calls.size()));
+    }
+
     private List<ToolDefinition> definitions(RunOptions options) {
         if (!options.mode().toolsEnabled()) return List.of();
-        List<ToolDefinition> result = new ArrayList<ToolDefinition>(toolRegistry().definitions(options.allowedToolNames()));
-        if (delegationAllowed(options)) result.add(delegationDefinition());
+        List<ToolDefinition> result = new ArrayList<ToolDefinition>(options.mode() == AgentMode.PLANNING
+                ? toolRegistry().planningDefinitions(options.allowedToolNames())
+                : toolRegistry().definitions(options.allowedToolNames()));
+        if (options.mode() != AgentMode.PLANNING && delegationAllowed(options)) result.add(delegationDefinition());
         return result;
     }
 
@@ -761,10 +1028,16 @@ public final class AgentLoop implements AutoCloseable {
 
     private String executeTool(ToolCall call, RunOptions options, String apiKey, String runId,
                                ExecutionBudget budget) throws Exception {
-        checkToolPermission(call, options, runId, false);
+        if (options.mode() == AgentMode.PLANNING && !toolRegistry().isPlanningSafe(call.name())) {
+            throw new IllegalStateException("planning mode only allows read-only inspection tools: " + call.name());
+        }
+        boolean fullAccess = options.approvalMode() == ApprovalMode.FULL_ACCESS;
+        if (!fullAccess && toolApprovalRequired(call, options)) throw new ToolApprovalRequiredException(call.name());
+        checkToolPermission(call, options, runId, fullAccess);
         if (!DELEGATE_TOOL.equals(call.name())) {
             toolRegistry().validateArguments(call.name(), call.arguments(), options.allowedToolNames());
-            return runWithBudget(() -> toolRegistry().execute(call.name(), call.arguments(), options.allowedToolNames()),
+            return runWithBudget(() -> executeRegisteredTool(call.name(), call.arguments(),
+                            options.allowedToolNames(), options, runId),
                     budget);
         }
         if (!delegationAllowed(options)) {
@@ -809,7 +1082,7 @@ public final class AgentLoop implements AutoCloseable {
 
     private void checkToolPermission(ToolCall call, RunOptions options, String runId, boolean approvalGranted) {
         PolicyDecision decision = policyEngine().evaluate(new PolicyRequest(runId, options.agentId(), call.name(),
-                call.arguments(), options.permissions(), approvalGranted));
+                call.arguments(), options.permissions(), approvalGranted, SecurityContext.get()));
         if (decision.effect() == PolicyDecision.Effect.DENY) {
             throw new IllegalStateException(decision.reason() == null
                     ? "tool permission denied: " + call.name() : decision.reason());
@@ -817,6 +1090,31 @@ public final class AgentLoop implements AutoCloseable {
         if (decision.effect() == PolicyDecision.Effect.REQUIRE_APPROVAL) {
             throw new ToolApprovalRequiredException(call.name());
         }
+    }
+
+    private String executeRegisteredTool(String name, JsonNode arguments, Set<String> allowedToolNames,
+                                         RunOptions options, String runId) throws Exception {
+        String conversationId = options != null && "conversation".equals(options.memoryNamespace())
+                ? options.memorySubjectKey() : null;
+        ToolExecutionContext.set(new ToolExecutionContext.Context(runId, conversationId,
+                options == null ? null : options.agentId(),
+                options == null ? null : options.mode().value()));
+        try {
+            return toolRegistry().executeApproved(name, arguments, allowedToolNames);
+        } finally {
+            ToolExecutionContext.clear();
+        }
+    }
+
+    private boolean toolApprovalRequired(ToolCall call, RunOptions options) {
+        // Delegation is an internal orchestration call; the delegated run owns its tool approvals.
+        if (DELEGATE_TOOL.equals(call.name())) return false;
+        if (options.mode() == AgentMode.PLANNING) return false;
+        ToolRegistry registry = toolRegistry();
+        if (options.approvalMode() == ApprovalMode.RISKY_ONLY) {
+            return registry.isRisky(call.name(), call.arguments());
+        }
+        return registry.requiresApproval(call.name()) || registry.isRisky(call.name(), call.arguments());
     }
 
     private String delegationResult(JsonNode arguments, AgentRunResult child) {
@@ -836,10 +1134,16 @@ public final class AgentLoop implements AutoCloseable {
 
     private RunOptions options(String modelId, String agentId, AgentMode modeOverride,
                                String memoryNamespace, String memorySubjectKey) {
+        return options(modelId, agentId, modeOverride, memoryNamespace, memorySubjectKey,
+                ApprovalMode.REQUEST_APPROVAL);
+    }
+
+    private RunOptions options(String modelId, String agentId, AgentMode modeOverride,
+                               String memoryNamespace, String memorySubjectKey, ApprovalMode approvalMode) {
         AgentProfileRegistry profileRegistry = profileRegistry();
         if (profileRegistry == null) {
             return new RunOptions(blankToNull(modelId), modeOverride == null ? AgentMode.CHAT : modeOverride,
-                    maxTurns, "", null, null, 64, 300, 4, memoryNamespace, memorySubjectKey, agentId, Map.of());
+                    maxTurns, "", null, null, 64, 300, 4, memoryNamespace, memorySubjectKey, agentId, Map.of(), approvalMode);
         }
         AgentProfileData profile = profileRegistry.resolve(agentId);
         return new RunOptions(blankToNull(modelId) == null ? profile.modelId() : blankToNull(modelId),
@@ -847,13 +1151,26 @@ public final class AgentLoop implements AutoCloseable {
                 profile.allowedToolNames().isEmpty() ? null : Set.copyOf(profile.allowedToolNames()),
                 profile.skillIds().isEmpty() ? null : Set.copyOf(profile.skillIds()), profile.maxToolCalls(),
                 profile.timeoutSeconds(), profile.maxDepth(), memoryNamespace, memorySubjectKey,
-                agentId == null || agentId.isBlank() ? profile.id() : agentId, profile.permissions());
+                agentId == null || agentId.isBlank() ? profile.id() : agentId, profile.permissions(), approvalMode);
     }
 
     private RunOptions effectiveOptions(RunOptions options) {
-        if (options == null || runtimeScope == null) return options;
+        if (options == null) return null;
+        int maxTurns = options.mode() == AgentMode.PLANNING
+                ? Math.max(options.maxTurns(), MIN_PLANNING_TURNS) : options.maxTurns();
+        if (runtimeScope == null) {
+            return new RunOptions(options.modelId(), options.mode(), maxTurns, options.systemPrompt(),
+                    options.allowedToolNames(), options.skillIds(), options.maxToolCalls(), options.timeoutSeconds(),
+                    options.maxDepth(), options.memoryNamespace(), options.memorySubjectKey(), options.agentId(),
+                    options.permissions(), options.approvalMode(), options.reasoningEffort());
+        }
         RuntimeProfile profile = runtimeScope.profile();
-        if (profile == null) return options;
+        if (profile == null) {
+            return new RunOptions(options.modelId(), options.mode(), maxTurns, options.systemPrompt(),
+                    options.allowedToolNames(), options.skillIds(), options.maxToolCalls(), options.timeoutSeconds(),
+                    options.maxDepth(), options.memoryNamespace(), options.memorySubjectKey(), options.agentId(),
+                    options.permissions(), options.approvalMode(), options.reasoningEffort());
+        }
         String modelId = options.modelId() == null ? profile.modelId() : options.modelId();
         String systemPrompt = options.systemPrompt() == null || options.systemPrompt().isBlank()
                 ? profile.systemPrompt() : options.systemPrompt();
@@ -864,23 +1181,31 @@ public final class AgentLoop implements AutoCloseable {
         Map<String, String> permissions = options.permissions().isEmpty() && !profile.permissions().isEmpty()
                 ? profile.permissions() : options.permissions();
         String agentId = options.agentId() == null ? profile.id() : options.agentId();
-        return new RunOptions(modelId, options.mode(), options.maxTurns(), systemPrompt, allowedTools, skillIds,
+        return new RunOptions(modelId, options.mode(), maxTurns, systemPrompt, allowedTools, skillIds,
                 options.maxToolCalls(), options.timeoutSeconds(), options.maxDepth(), options.memoryNamespace(),
-                options.memorySubjectKey(), agentId, permissions);
+                options.memorySubjectKey(), agentId, permissions, options.approvalMode(), options.reasoningEffort());
     }
 
     private String systemPrompt(RunOptions options, String query, AgentRunContext context) throws Exception {
         SkillRegistry skillRegistry = skillRegistry();
-        String base = skillRegistry == null ? "You are a helpful assistant. Use available tools when they are useful, then give a concise final answer."
+        String base = skillRegistry == null ? "You are a helpful assistant. Use available tools when they are useful, then give a concise final answer. The final answer must directly satisfy the user's original request; never substitute a status report about completed tasks unless that is exactly what was asked."
                 : skillRegistry.systemPrompt(options.skillIds());
         String modeInstruction = switch (options.mode()) {
-            case CHAT -> "Stay conversational and use tools only when they help answer the request.";
-            case PLANNING -> "You are in planning mode. Do not execute tools. Produce a clear, ordered plan with assumptions, dependencies, and verification steps.";
-            case EXECUTION -> "You are in execution mode. Carry out the requested plan with available tools, verify important results, and report what was completed.";
+            case CHAT -> "Stay conversational and use tools only when they help answer the request. After tool calls, state the requested information directly in your final answer. If the user asked a question, answer the question; if a task was requested, report both completion and the requested result when applicable.";
+            case PLANNING -> "You are in Plan Mode. Inspect the project with available read-only tools when evidence is needed. Do not modify files, execute commands, call external side-effecting tools, or delegate work. Produce an implementation plan with findings, affected files, dependencies, risks, and verification steps. Clearly separate observed facts from assumptions.";
+            case EXECUTION -> "You are in execution mode. Carry out the requested plan with available tools, verify important results, and report what was completed. When the original request contains a question or data need, include the direct answer or retrieved data in the final report.";
         };
         String custom = options.systemPrompt();
         String result = custom == null || custom.isBlank() ? base + "\n\n" + modeInstruction
                 : base + "\n\n" + modeInstruction + "\n\nProfile instructions:\n" + custom;
+        Set<String> availableTools = definitions(options).stream().map(ToolDefinition::name)
+                .collect(java.util.stream.Collectors.toSet());
+        if (context != null && context.conversationId() != null && "conversation".equals(options.memoryNamespace())
+                && availableTools.containsAll(Set.of("todo_add", "todo_start", "todo_done"))) {
+            result += "\n\nFor substantial multi-step tasks, track concrete steps with todo_add; "
+                    + "call todo_start when beginning a step and todo_done only after completing it. "
+                    + "For simple requests, do not create a todo list.";
+        }
         MemoryManager memoryManager = memoryManager();
         if (memoryManager != null && options.memoryNamespace() != null && options.memorySubjectKey() != null) {
             String memoryContext = memoryManager.context(options.memoryNamespace(), options.memorySubjectKey(), query, 5);
@@ -905,6 +1230,7 @@ public final class AgentLoop implements AutoCloseable {
 
     private String beginRun(RunOptions options, AgentRunContext context) throws Exception {
         RunManager runManager = runManager();
+        String runId = null;
         if (runManager == null) return null;
         AgentRunContext actual = context == null ? AgentRunContext.standalone() : context;
         if (actual.kind() == io.github.git13166956007.dsh.run.RunKind.SUB_AGENT) {
@@ -913,21 +1239,27 @@ public final class AgentLoop implements AutoCloseable {
                 throw new AgentBudgetExceededException("maximum sub-agent depth exceeded: " + options.maxDepth());
             }
         }
-        return runManager.start(new RunSpec(actual.parentRunId(), actual.kind(), actual.conversationId(), actual.planId(),
+        String newRunId = runManager.start(new RunSpec(actual.parentRunId(), actual.kind(), actual.conversationId(), actual.planId(),
                 actual.stepId(), actual.agentId() == null ? options.agentId() : actual.agentId(), options.modelId()));
+        if (newRunId != null) { runStates.put(newRunId, AgentState.IDLE); if (metrics != null) metrics.recordRunStarted(); }
+        return newRunId;
     }
 
     private void finishRun(String runId, String answer) throws Exception {
+        if (runId != null) { runStates.put(runId, AgentState.COMPLETED); if (metrics != null) metrics.recordRunCompleted(); }
         RunManager runManager = runManager();
         if (runId != null && runManager != null) {
             runManager.complete(runId, answer);
             deleteContinuation(runId);
         }
         else if (runId != null) deleteContinuation(runId);
+        if (runId != null) cleanupRun(runId);
     }
 
     private void failRun(String runId, Exception exception) {
         if (runId == null) return;
+        runStates.put(runId, AgentState.FAILED);
+        if (metrics != null) metrics.recordRunFailed();
         try {
             RunManager runManager = runManager();
             if (runManager != null) runManager.fail(runId, exception.getMessage());
@@ -935,17 +1267,32 @@ public final class AgentLoop implements AutoCloseable {
         } catch (Exception auditFailure) {
             exception.addSuppressed(auditFailure);
         }
+        if (runId != null) cleanupRun(runId);
     }
 
     private void cancelRun(String runId) {
+        if (runId != null) { runStates.put(runId, AgentState.CANCELLED); if (metrics != null) metrics.recordRunCancelled(); }
         RunManager runManager = runManager();
-        if (runId == null || runManager == null) return;
+        if (runId == null || runManager == null) { if (runId != null) cleanupRun(runId); return; }
         try {
             io.github.git13166956007.dsh.run.Run run = runManager.find(runId);
             if (run != null && !run.status().terminal()) runManager.cancel(runId);
         } catch (Exception exception) {
             // Cancellation is best effort after the execution thread has been interrupted.
         }
+        if (runId != null) cleanupRun(runId);
+    }
+
+    private java.util.List<AgentInbox.InboxMessage> drainInbox(String runId) {
+        if (runId == null) return java.util.List.of();
+        AgentInbox inbox = runInboxes.get(runId);
+        return inbox == null ? java.util.List.of() : inbox.drain(16);
+    }
+
+    private void cleanupRun(String runId) {
+        if (runId == null) return;
+        AgentInbox inbox = runInboxes.remove(runId);
+        if (inbox != null) inbox.close();
     }
 
     private void recordEvent(String runId, String type, String payload) throws Exception {
@@ -1000,7 +1347,7 @@ public final class AgentLoop implements AutoCloseable {
         ExecutionBudget budget = new ExecutionBudget(options, root.path("toolCalls").asInt(0),
                 root.path("remainingMillis").asLong(Long.MAX_VALUE));
         return new PendingExecution(runId, messages, trace, root.path("nextTurn").asInt(0), options, null,
-                definitions, budget, approval);
+                definitions, budget, approval, readRemainingCalls(root.path("remainingCalls")));
     }
 
     private String serializeContinuation(PendingExecution pending) throws Exception {
@@ -1012,7 +1359,29 @@ public final class AgentLoop implements AutoCloseable {
         root.set("messages", writeMessages(pending.messages));
         root.set("trace", writeTrace(pending.trace));
         root.set("approval", writeApproval(pending.approval));
+        root.set("remainingCalls", writeToolCalls(pending.remainingCalls));
         return objectMapper.writeValueAsString(root);
+    }
+
+    private tools.jackson.databind.node.ArrayNode writeToolCalls(List<ToolCall> calls) {
+        tools.jackson.databind.node.ArrayNode result = objectMapper.createArrayNode();
+        for (ToolCall call : calls) {
+            ObjectNode node = result.addObject();
+            putNullable(node, "id", call.id());
+            node.put("name", call.name());
+            node.set("arguments", call.arguments() == null ? objectMapper.createObjectNode() : call.arguments());
+        }
+        return result;
+    }
+
+    private List<ToolCall> readRemainingCalls(JsonNode node) {
+        if (node == null || !node.isArray()) return List.of();
+        List<ToolCall> result = new ArrayList<ToolCall>();
+        for (JsonNode item : node) {
+            result.add(new ToolCall(item.path("id").asString(null), item.path("name").asString(null),
+                    item.path("arguments")));
+        }
+        return List.copyOf(result);
     }
 
     private ObjectNode writeOptions(RunOptions options) {
@@ -1024,6 +1393,8 @@ public final class AgentLoop implements AutoCloseable {
         node.put("maxToolCalls", options.maxToolCalls());
         node.put("timeoutSeconds", options.timeoutSeconds());
         node.put("maxDepth", options.maxDepth());
+        node.put("approvalMode", options.approvalMode().name());
+        putNullable(node, "reasoningEffort", options.reasoningEffort());
         ObjectNode permissions = node.putObject("permissions");
         options.permissions().forEach(permissions::put);
         putNullable(node, "memoryNamespace", options.memoryNamespace());
@@ -1042,7 +1413,9 @@ public final class AgentLoop implements AutoCloseable {
                 readSet(node.path("skillIds")), node.path("maxToolCalls").asInt(64),
                 node.path("timeoutSeconds").asInt(300), node.path("maxDepth").asInt(4),
                 node.path("memoryNamespace").asString(null), node.path("memorySubjectKey").asString(null),
-                node.path("agentId").asString(null), readMap(node.path("permissions")));
+                node.path("agentId").asString(null), readMap(node.path("permissions")),
+                ApprovalMode.parse(node.path("approvalMode").asString(ApprovalMode.REQUEST_APPROVAL.name())),
+                node.path("reasoningEffort").asString(null));
     }
 
     private ArrayNode writeMessages(List<ChatMessage> messages) {
@@ -1193,9 +1566,21 @@ public final class AgentLoop implements AutoCloseable {
                               java.util.Set<String> allowedToolNames, java.util.Set<String> skillIds,
                               int maxToolCalls, int timeoutSeconds, int maxDepth,
                               String memoryNamespace, String memorySubjectKey, String agentId,
-                              Map<String, String> permissions) {
+                              Map<String, String> permissions, ApprovalMode approvalMode, String reasoningEffort) {
+        public RunOptions(String modelId, AgentMode mode, int maxTurns, String systemPrompt,
+                          Set<String> allowedToolNames, Set<String> skillIds, int maxToolCalls,
+                          int timeoutSeconds, int maxDepth, String memoryNamespace, String memorySubjectKey,
+                          String agentId, Map<String, String> permissions, ApprovalMode approvalMode) {
+            this(modelId, mode, maxTurns, systemPrompt, allowedToolNames, skillIds, maxToolCalls, timeoutSeconds,
+                    maxDepth, memoryNamespace, memorySubjectKey, agentId, permissions, approvalMode, null);
+        }
         public RunOptions {
             permissions = permissions == null ? Map.of() : Map.copyOf(permissions);
+            if (approvalMode == null) approvalMode = ApprovalMode.REQUEST_APPROVAL;
+        }
+        RunOptions withReasoningEffort(String effort) {
+            return new RunOptions(modelId, mode, maxTurns, systemPrompt, allowedToolNames, skillIds, maxToolCalls,
+                    timeoutSeconds, maxDepth, memoryNamespace, memorySubjectKey, agentId, permissions, approvalMode, effort);
         }
     }
 
@@ -1209,11 +1594,13 @@ public final class AgentLoop implements AutoCloseable {
         private final List<io.github.git13166956007.dsh.tool.ToolDefinition> definitions;
         private final ExecutionBudget budget;
         private final PendingToolApproval approval;
+        private final List<ToolCall> remainingCalls;
 
         private PendingExecution(String runId, List<ChatMessage> messages, List<AgentTraceEvent> trace, int nextTurn,
                                  RunOptions options, String apiKey,
                                  List<io.github.git13166956007.dsh.tool.ToolDefinition> definitions,
-                                 ExecutionBudget budget, PendingToolApproval approval) {
+                                 ExecutionBudget budget, PendingToolApproval approval,
+                                 List<ToolCall> remainingCalls) {
             this.runId = runId;
             this.messages = messages;
             this.trace = trace;
@@ -1223,22 +1610,31 @@ public final class AgentLoop implements AutoCloseable {
             this.definitions = definitions;
             this.budget = budget;
             this.approval = approval;
+            this.remainingCalls = remainingCalls == null ? List.of() : List.copyOf(remainingCalls);
         }
     }
 
-    private static final class ExecutionBudget {
+    private final class ExecutionBudget {
         private final int maxToolCalls;
+        private final String reasoningEffort;
         private final long deadlineNanos;
         private int toolCalls;
+        private final java.util.Map<String, String> toolResults = new java.util.HashMap<String, String>();
+        private final java.util.Map<String, Integer> duplicateAttempts = new java.util.HashMap<String, Integer>();
+        private String lastTurnSignature;
+        private int repeatedPlanTurns;
+        private boolean turnHadFreshToolExecution;
 
         private ExecutionBudget(RunOptions options) {
             this.maxToolCalls = options.maxToolCalls();
+            this.reasoningEffort = options.reasoningEffort();
             this.deadlineNanos = options.timeoutSeconds() == 0 ? Long.MAX_VALUE
                     : System.nanoTime() + options.timeoutSeconds() * 1_000_000_000L;
         }
 
         private ExecutionBudget(RunOptions options, int toolCalls, long remainingMillis) {
             this.maxToolCalls = options.maxToolCalls();
+            this.reasoningEffort = options.reasoningEffort();
             this.toolCalls = Math.max(0, toolCalls);
             this.deadlineNanos = remainingMillis == Long.MAX_VALUE ? Long.MAX_VALUE
                     : System.nanoTime() + Math.max(0, remainingMillis) * 1_000_000L;
@@ -1261,6 +1657,56 @@ public final class AgentLoop implements AutoCloseable {
                 throw new AgentBudgetExceededException("maximum tool calls exceeded: " + maxToolCalls);
             }
             toolCalls++;
+        }
+
+        /**
+         * Immediate identical retries add no information and can otherwise loop through approval
+         * indefinitely. A different intervening call resets this cache, so A -> B -> A remains valid.
+         */
+        private String cachedToolResult(ToolCall call) {
+            String key = toolKey(call);
+            String cached = toolResults.get(key);
+            if (cached == null) return null;
+            int attempts = duplicateAttempts.getOrDefault(key, 0) + 1;
+            duplicateAttempts.put(key, attempts);
+            if (attempts >= 3) {
+                throw new AgentBudgetExceededException("repeated identical tool call made no progress: "
+                        + call.name());
+            }
+            return "Duplicate tool call suppressed. Use the result already returned below and choose "
+                    + "a different next step:\n" + cached;
+        }
+
+        private void rememberToolResult(ToolCall call, String result) {
+            String key = toolKey(call);
+            if (!toolResults.containsKey(key)) turnHadFreshToolExecution = true;
+            toolResults.putIfAbsent(key, result == null ? "" : result);
+            duplicateAttempts.putIfAbsent(key, 0);
+        }
+
+        private void observeModelTurn(ModelResponse response) {
+            if (response == null || response.toolCalls() == null || response.toolCalls().isEmpty()) return;
+            turnHadFreshToolExecution = false;
+        }
+
+        private void finishModelTurn() {
+            if (!turnHadFreshToolExecution) repeatedPlanTurns++;
+            else repeatedPlanTurns = 0;
+            turnHadFreshToolExecution = false;
+            if (repeatedPlanTurns >= 4) {
+                throw new AgentBudgetExceededException("agent repeated the same plan and tool calls without progress");
+            }
+        }
+
+        private String toolKey(ToolCall call) {
+            String arguments;
+            try {
+                arguments = objectMapper.writeValueAsString(call.arguments() == null
+                        ? objectMapper.createObjectNode() : call.arguments());
+            } catch (Exception exception) {
+                arguments = String.valueOf(call.arguments());
+            }
+            return call.name() + "|" + arguments;
         }
     }
 
