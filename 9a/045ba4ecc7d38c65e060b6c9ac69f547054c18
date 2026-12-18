@@ -1,0 +1,781 @@
+src/main/java/io/github/git13166956007/aster/session/event/SessionEventLog.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-41
+src/test/java/io/github/git13166956007/aster/session/JsonlSessionStoreTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-21
+src/main/java/io/github/git13166956007/aster/agent/SubAgentSessionStatus.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-24
+src/main/java/io/github/git13166956007/aster/event/EventContext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/main/java/io/github/git13166956007/aster/mcp/McpPromptInfo.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-14
+docker/mariadb/init/001_schema.sql
+  s_694d4270fbe560::t_95cac2f0216a0b 1-2,4,19-20,23,31,34,42-43,46,53,66-67,70,86,89,100-102,105,113,128-132,135,139,142,170,173,184,194,206,212-213,216,234,237,246,249,270-271,274,281-282,285,297-299,302,316-318,321,329,332,342-343,346,360,369,379-380
+src/main/java/io/github/git13166956007/aster/agent/MariaDbSubAgentProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-176
+src/test/java/io/github/git13166956007/aster/mcp/McpServerRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-128
+src/main/java/io/github/git13166956007/aster/agent/AgentLoop.java
+  s_694d4270fbe560::t_4468f675d05d73 1230-1232,1234
+  s_694d4270fbe560::t_b750126f15133c 1233
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25,43-45,210,222,224,230,372,425,427,429,431,433,435,437,439,442,446,739,996,1230-1234,1268,1282-1283,1319,1483,1490,1598,1616,1653,1656,1710,1717,1835,1839,1842,1849
+src/main/java/io/github/git13166956007/aster/config/OpenApiConfiguration.java
+  s_694d4270fbe560::t_d51b789d53c58a 18-19
+  s_694d4270fbe560::t_95cac2f0216a0b 1-17,20-25
+src/test/java/io/github/git13166956007/aster/security/PermissionPolicyEngineTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-62
+src/main/java/io/github/git13166956007/aster/event/EventJournalPage.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/main/java/io/github/git13166956007/aster/security/AwsSecretsManagerKeyResolver.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-100
+src/main/java/io/github/git13166956007/aster/model/ModelUsageData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-13
+src/main/java/io/github/git13166956007/aster/session/event/MariaDbSessionEventLog.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-278
+src/test/java/io/github/git13166956007/aster/core/AsterRuntimePluginLoadingTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-234
+src/main/java/io/github/git13166956007/aster/run/MariaDbChatTurnStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-125
+src/main/java/io/github/git13166956007/aster/event/CancellationSource.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-16
+src/main/java/io/github/git13166956007/aster/run/InMemoryRunStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-157
+src/test/java/io/github/git13166956007/aster/security/SecurityContextTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-55
+src/main/java/io/github/git13166956007/aster/model/ModelTokenizer.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-37
+.github/workflows/ci.yml
+  s_694d4270fbe560::t_4396646110eec2 30
+  s_694d4270fbe560::t_95cac2f0216a0b 12-15
+src/main/java/io/github/git13166956007/aster/session/event/ProjectionCheckpoint.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-79
+src/test/java/io/github/git13166956007/aster/tool/WorkspaceToolProviderTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-57
+FUNCTIONAL_DEVELOPMENT_PLAN.md
+  s_694d4270fbe560::t_95cac2f0216a0b 1,26
+src/test/java/io/github/git13166956007/aster/mcp/McpClientManagerTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-106
+src/test/java/io/github/git13166956007/aster/run/RunContentBlockIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-64
+src/main/java/io/github/git13166956007/aster/skill/SkillInfo.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-14
+src/main/java/io/github/git13166956007/aster/memory/SemanticMemoryStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-117
+src/main/java/io/github/git13166956007/aster/agent/FailureMessage.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-17
+src/test/java/io/github/git13166956007/aster/run/SegmentedRunTextTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-49
+src/test/java/io/github/git13166956007/aster/model/ModelRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-278
+src/main/java/io/github/git13166956007/aster/run/ChatTurnData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-19
+src/main/java/io/github/git13166956007/aster/agent/SubAgentProfile.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-51
+src/test/java/io/github/git13166956007/aster/mcp/MariaDbMcpServerStoreIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-69
+src/main/java/io/github/git13166956007/aster/mcp/McpServerSecrets.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-33
+src/main/java/io/github/git13166956007/aster/plan/PlanRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-353
+src/main/java/io/github/git13166956007/aster/tool/DockerWorkspaceSandbox.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-57
+src/main/java/io/github/git13166956007/aster/workspace/WorkspaceRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-256
+src/main/java/io/github/git13166956007/aster/provider/deepseek/DeepSeekChatModel.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-64
+src/main/java/io/github/git13166956007/aster/model/ModelHealthData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-14
+src/main/java/io/github/git13166956007/aster/plan/InMemoryPlanStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-60
+src/main/java/io/github/git13166956007/aster/agent/MariaDbAgentContinuationStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-87
+src/main/java/io/github/git13166956007/aster/run/RunEventSaveResult.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-8
+src/main/java/io/github/git13166956007/aster/agent/SubAgentProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/main/java/io/github/git13166956007/aster/security/AdminAuthorizationFilter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-59
+src/main/java/io/github/git13166956007/aster/security/ApiKeyStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-34
+src/main/java/io/github/git13166956007/aster/core/IsolatedPluginClassLoader.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-33
+src/main/java/io/github/git13166956007/aster/event/EventSchema.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-28
+src/main/java/io/github/git13166956007/aster/skill/SkillStateStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-12
+src/main/java/io/github/git13166956007/aster/agent/ModelStreamListener.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-9
+src/main/java/io/github/git13166956007/aster/tool/WebSearchToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-77
+src/main/java/io/github/git13166956007/aster/run/RunEventData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-16
+src/main/java/io/github/git13166956007/aster/team/TeamTaskBoard.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-137
+src/test/java/io/github/git13166956007/aster/agent/AgentLoopTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-1181
+src/main/java/io/github/git13166956007/aster/todo/InMemoryTodoStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-62
+src/main/java/io/github/git13166956007/aster/observability/RunMetrics.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-68
+src/main/java/io/github/git13166956007/aster/event/ContextualEventHandler.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-6
+src/main/java/io/github/git13166956007/aster/agent/AgentRunResult.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-36
+src/main/java/io/github/git13166956007/aster/tool/HostWorkspaceSandbox.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-20
+src/main/java/io/github/git13166956007/aster/config/AuditingToolExecutionListener.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-62
+src/main/java/io/github/git13166956007/aster/agent/ToolCall.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-27
+src/main/java/io/github/git13166956007/aster/observability/StructuredLogger.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-68
+src/main/java/io/github/git13166956007/aster/provider/openai/OpenAiCompatibleChatModel.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-389
+src/main/java/io/github/git13166956007/aster/tool/SearchToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-208
+src/main/java/io/github/git13166956007/aster/tool/MariaDbToolProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-119
+src/main/java/io/github/git13166956007/aster/mcp/InMemoryMcpResourceSubscriptionStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-38
+src/main/java/io/github/git13166956007/aster/event/DeadLetterQueue.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-67
+src/main/java/io/github/git13166956007/aster/agent/MariaDbSubAgentSessionStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-108
+src/main/java/io/github/git13166956007/aster/model/ModelRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-763
+src/main/java/io/github/git13166956007/aster/run/ChatTurnManager.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-68
+src/test/java/io/github/git13166956007/aster/attachment/AttachmentServiceTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-52
+src/main/java/io/github/git13166956007/aster/security/AuditLogger.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/test/java/io/github/git13166956007/aster/model/ModelRouterTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-450
+src/test/java/io/github/git13166956007/aster/tool/TodoToolProviderTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-65
+src/main/java/io/github/git13166956007/aster/web/AttachmentController.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-59
+src/test/java/io/github/git13166956007/aster/tool/ToolRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-178
+src/main/java/db/migration/V3__Rename_legacy_foreign_keys.java
+  s_694d4270fbe560::t_8b4a1539f62261 1-77
+src/main/java/io/github/git13166956007/aster/plan/PlanStepData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-17
+src/test/java/io/github/git13166956007/aster/plan/MariaDbPlanEditIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-35
+src/main/java/io/github/git13166956007/aster/model/ModelProfileData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-70
+src/main/java/io/github/git13166956007/aster/event/InMemoryEventJournal.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-47
+src/main/java/io/github/git13166956007/aster/run/RunSnapshotService.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-58
+src/main/java/io/github/git13166956007/aster/skill/SkillLoader.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-52
+src/main/java/io/github/git13166956007/aster/agent/SubAgentProviderRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-56
+src/main/java/io/github/git13166956007/aster/event/EventOutcome.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-8
+src/main/java/io/github/git13166956007/aster/model/ModelUsageStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-9
+src/main/java/io/github/git13166956007/aster/plan/PlanStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-20
+src/main/java/io/github/git13166956007/aster/security/SecurityContextFilter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/main/java/io/github/git13166956007/aster/agent/SubAgentRunner.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-194
+src/main/java/io/github/git13166956007/aster/context/ContextManager.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-332
+src/main/java/io/github/git13166956007/aster/mcp/MariaDbMcpResourceSubscriptionStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-121
+src/main/java/io/github/git13166956007/aster/agent/SubAgentSessionStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-13
+src/main/java/io/github/git13166956007/aster/mcp/McpResourceInfo.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/main/java/io/github/git13166956007/aster/plan/PlanExecutor.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-359
+src/main/java/io/github/git13166956007/aster/core/profile/RuntimeProfile.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-26
+src/main/java/io/github/git13166956007/aster/run/RunStatus.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-31
+src/main/java/io/github/git13166956007/aster/run/RunLease.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-31
+src/main/java/io/github/git13166956007/aster/tool/PatchToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-206
+src/main/java/io/github/git13166956007/aster/agent/SubAgentSessionManager.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-200
+src/main/java/io/github/git13166956007/aster/tool/ToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-10
+src/main/java/io/github/git13166956007/aster/agent/SubAgentApprovalRequiredException.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-14
+src/main/java/io/github/git13166956007/aster/agent/InMemoryAgentContinuationStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-29
+src/main/java/io/github/git13166956007/aster/todo/MariaDbTodoStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-157
+src/main/java/io/github/git13166956007/aster/run/RunSnapshot.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-21
+src/main/java/io/github/git13166956007/aster/mcp/McpPromptMessage.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-6
+src/main/java/io/github/git13166956007/aster/security/InMemoryApiKeyStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-29
+src/main/java/io/github/git13166956007/aster/workspace/WorkspaceProfileData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-9
+src/main/java/io/github/git13166956007/aster/agent/AgentProfileData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-39
+src/test/java/io/github/git13166956007/aster/run/RunSnapshotServiceTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-28
+.env.example
+  s_694d4270fbe560::t_95cac2f0216a0b 6-10,12-15,17-22,24-32,34-35,37-56
+src/main/java/io/github/git13166956007/aster/event/RuntimeEvents.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-12
+src/test/java/io/github/git13166956007/aster/plugin/PluginVersionTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-17
+src/main/java/io/github/git13166956007/aster/tool/ToolRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-363
+src/test/java/io/github/git13166956007/aster/skill/SkillRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-65
+src/main/java/io/github/git13166956007/aster/mcp/McpServerInfo.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-29
+src/main/java/io/github/git13166956007/aster/mcp/McpClientManager.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-719
+src/main/java/io/github/git13166956007/aster/agent/ModelResponse.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-64
+src/main/java/io/github/git13166956007/aster/model/ModelProfile.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-57
+src/main/java/io/github/git13166956007/aster/plugin/PluginContext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-31
+src/main/java/io/github/git13166956007/aster/model/ModelHealth.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-22
+src/main/java/io/github/git13166956007/aster/security/MariaDbAuditLogger.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-120
+src/test/java/io/github/git13166956007/aster/run/RunManagerTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-197
+docs/architecture.md
+  s_694d4270fbe560::t_95cac2f0216a0b 21,38
+src/main/java/io/github/git13166956007/aster/event/EventRecord.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-23
+src/test/java/io/github/git13166956007/aster/security/LoginRateLimiterTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-72
+src/main/java/io/github/git13166956007/aster/mcp/MariaDbMcpHealthStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-139
+src/main/java/io/github/git13166956007/aster/agent/PendingToolApproval.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-9
+src/main/java/io/github/git13166956007/aster/event/EventKey.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-22
+src/main/java/io/github/git13166956007/aster/mcp/McpServerStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-24
+src/main/java/io/github/git13166956007/aster/model/ModelProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/observability/TraceContext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-41
+src/main/java/io/github/git13166956007/aster/agent/AgentMode.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-34
+src/test/java/io/github/git13166956007/aster/agent/SubAgentSessionManagerTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-76
+src/test/java/io/github/git13166956007/aster/skill/SkillLoaderTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-28
+src/main/java/io/github/git13166956007/aster/context/ContextSnapshot.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-23
+src/main/java/io/github/git13166956007/aster/model/MariaDbModelHealthStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-137
+src/test/java/db/migration/LegacyTableRenameIntegrationTest.java
+  s_694d4270fbe560::t_cd350a1c2428d6 1-25,29,31-42,55-58
+  s_694d4270fbe560::t_8b4a1539f62261 27-28,30,46-54
+  s_694d4270fbe560::t_07fa447d3da6ae 26,43-45
+src/main/java/io/github/git13166956007/aster/session/event/InMemorySessionEventLog.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-92
+src/main/java/io/github/git13166956007/aster/context/ContextWindow.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-12
+src/main/java/io/github/git13166956007/aster/core/AsterRuntime.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-835
+src/main/java/io/github/git13166956007/aster/agent/AgentRunHandle.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-29
+src/main/java/io/github/git13166956007/aster/team/TeamMailbox.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-81
+src/test/java/io/github/git13166956007/aster/memory/MemoryManagerTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-74
+src/main/java/io/github/git13166956007/aster/tool/ToolExecutionContext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-34
+src/main/java/io/github/git13166956007/aster/model/ModelRouter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-315
+frontend-react/src/components/ai-elements/message-response-renderer.tsx
+  s_694d4270fbe560::t_023978c878bb34 1-13
+src/main/java/io/github/git13166956007/aster/plan/Plan.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-30
+src/main/java/io/github/git13166956007/aster/config/AsterRuntimeConfiguration.java
+  s_694d4270fbe560::t_4468f675d05d73 199,297,330,342,353,363,373,385,395,411,421,435,461,476,502,522,524,528-535,539,545,574,605,613,622,679,697,705,713,742
+  s_694d4270fbe560::t_08a19193284351 3,128
+  s_694d4270fbe560::t_95cac2f0216a0b 1,6-114,129,131,138-142,145,147-178,181,183,197,199-200,220,230-231,233-235,237,247,256,265-266,275,284-285,293,296-298,311,320,328,330-331,336,338-343,348,351-353,359,362-364,369,372-374,381-386,391,394-396,402,407,410-412,417,420-422,428,433,435-436,457,460-462,472,475-477,498,501-503,508,512-513,520,522-532,537,539-540,545-546,551,570,573-575,601,604-606,612-614,619,621-622,632,635,638,641,652,655,657,659,670,675-680,685,697,703,705-706,711,713-714,724-727,742
+src/main/java/io/github/git13166956007/aster/plugin/PluginDryRun.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-82
+src/main/java/io/github/git13166956007/aster/attachment/AttachmentService.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1,3,37-44,53
+  s_694d4270fbe560::t_a889da1566e06c 37-44,53
+src/test/java/io/github/git13166956007/aster/model/MariaDbModelHealthStoreIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-66
+src/main/java/io/github/git13166956007/aster/plan/PlanStepStatus.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-31
+src/main/java/io/github/git13166956007/aster/memory/InMemoryMemoryStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-56
+src/test/java/io/github/git13166956007/aster/agent/SubAgentRunnerTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-130
+src/main/java/io/github/git13166956007/aster/attachment/ArtifactToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-64
+src/main/java/io/github/git13166956007/aster/tool/GitToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-120
+src/main/java/io/github/git13166956007/aster/agent/AgentTurn.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-122
+src/main/java/io/github/git13166956007/aster/team/TeamDefinition.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-29
+src/main/java/io/github/git13166956007/aster/agent/AgentBudgetExceededException.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/main/java/io/github/git13166956007/aster/mcp/InMemoryMcpHealthStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-23
+src/main/java/io/github/git13166956007/aster/tool/WorkspaceSandbox.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-12
+src/main/java/io/github/git13166956007/aster/agent/AgentState.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-38
+src/main/java/io/github/git13166956007/aster/context/ContextProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-10
+src/main/java/io/github/git13166956007/aster/memory/MemoryManager.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-140
+src/main/java/io/github/git13166956007/aster/tool/WorkspaceToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-222
+src/test/java/io/github/git13166956007/aster/test/AgentTestSupport.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-42
+src/main/java/io/github/git13166956007/aster/security/SecurityConfiguration.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-2,4-15,17-151
+  s_694d4270fbe560::t_08a19193284351 3,16
+src/main/java/io/github/git13166956007/aster/web/TodoController.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-76
+src/main/java/io/github/git13166956007/aster/event/CancellationToken.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-9
+src/test/java/io/github/git13166956007/aster/agent/SubAgentProfileRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-78
+src/main/java/io/github/git13166956007/aster/skill/SkillRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-198
+src/main/java/io/github/git13166956007/aster/run/SegmentedRunText.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-70
+src/main/java/io/github/git13166956007/aster/security/HostHeaderFilter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-58
+src/main/java/io/github/git13166956007/aster/tool/ToolInfo.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/main/java/io/github/git13166956007/aster/tool/ToolSchemaValidator.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-122
+src/main/java/io/github/git13166956007/aster/model/ModelFailoverPolicy.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-28
+src/main/java/io/github/git13166956007/aster/tool/WorkspaceProcessToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-215
+src/main/java/io/github/git13166956007/aster/agent/InMemoryAgentProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/main/java/io/github/git13166956007/aster/mcp/McpPromptResult.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/main/java/io/github/git13166956007/aster/model/InMemoryModelProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+docs/kernel-audit.md
+  s_694d4270fbe560::t_95cac2f0216a0b 6,16,69
+src/main/java/io/github/git13166956007/aster/agent/InMemorySubAgentProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/main/java/io/github/git13166956007/aster/run/Run.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-24
+src/main/java/io/github/git13166956007/aster/event/EventHandler.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-6
+src/main/java/io/github/git13166956007/aster/run/ChatTurnStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+docs/upgrade-to-aster.md
+  s_694d4270fbe560::t_8b4a1539f62261 10,12
+  s_694d4270fbe560::t_d51b789d53c58a 1-9,11,13-14
+src/main/java/io/github/git13166956007/aster/todo/TodoStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-17
+src/main/java/io/github/git13166956007/aster/tool/TodoToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-107
+src/main/java/io/github/git13166956007/aster/mcp/InMemoryMcpServerStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-43
+src/test/java/io/github/git13166956007/aster/attachment/ArtifactToolProviderTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-53
+src/main/java/io/github/git13166956007/aster/tool/ToolProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/test/java/io/github/git13166956007/aster/tool/ShellToolProviderTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-86
+src/main/java/io/github/git13166956007/aster/security/TenantContext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-21
+src/main/java/io/github/git13166956007/aster/model/ModelCatalogEntry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-5
+src/main/java/io/github/git13166956007/aster/observability/TraceFilter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-29
+src/main/java/io/github/git13166956007/aster/security/AuthenticationFilter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-112
+src/main/java/io/github/git13166956007/aster/tool/ToolProfileData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/test/java/io/github/git13166956007/aster/web/TodoControllerTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-27
+frontend-react/src/components/ai-elements/message.tsx
+  s_694d4270fbe560::t_023978c878bb34 20,22,29,322,326-334
+src/main/java/io/github/git13166956007/aster/context/ConversationInfo.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-13
+src/main/java/io/github/git13166956007/aster/context/MariaDbConversationStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-339
+src/test/java/io/github/git13166956007/aster/workspace/WorkspaceRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-56
+src/main/java/io/github/git13166956007/aster/run/DistributedRunStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-176
+src/main/java/io/github/git13166956007/aster/provider/deepseek/ModelConfigurationException.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/main/java/io/github/git13166956007/aster/agent/AcpSubAgentProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-60
+src/test/java/io/github/git13166956007/aster/core/scope/ScopeTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-46
+src/main/java/io/github/git13166956007/aster/mcp/MariaDbMcpServerStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-241
+src/main/java/io/github/git13166956007/aster/webhook/WebhookDispatcher.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-106
+src/test/java/io/github/git13166956007/aster/tool/WorkspaceProcessToolProviderTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-90
+src/main/java/io/github/git13166956007/aster/security/ApprovalMode.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-21
+src/main/java/io/github/git13166956007/aster/workspace/InMemoryWorkspaceStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/main/java/io/github/git13166956007/aster/mcp/McpResourceSubscription.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-6
+src/main/java/io/github/git13166956007/aster/agent/AgentInbox.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-54
+src/main/java/io/github/git13166956007/aster/session/event/SessionEventCodec.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-74
+src/main/java/io/github/git13166956007/aster/context/ContextFragment.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-16
+src/main/java/io/github/git13166956007/aster/security/ApiRateLimiter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-39
+src/main/java/io/github/git13166956007/aster/event/EventHandlerOptions.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/agent/AgentProfileRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-262
+src/test/java/io/github/git13166956007/aster/security/AuthenticationFilterTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-52
+src/main/java/io/github/git13166956007/aster/model/InMemoryModelHealthStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-23
+src/main/java/io/github/git13166956007/aster/run/RunStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-60
+src/main/java/io/github/git13166956007/aster/agent/ChatMessage.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-152
+src/test/java/io/github/git13166956007/aster/session/event/SessionEventProjectionTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-185
+src/main/java/io/github/git13166956007/aster/agent/InProcessSubAgentProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-29
+src/main/java/io/github/git13166956007/aster/security/PolicyRequest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-28
+src/main/java/io/github/git13166956007/aster/security/AuditEvent.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-20
+src/main/java/io/github/git13166956007/aster/memory/MemoryRecordData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/agent/InMemorySubAgentSessionStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-32
+src/main/java/io/github/git13166956007/aster/plugin/Registration.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/main/java/io/github/git13166956007/aster/session/event/SessionEventProjection.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-62
+src/test/java/io/github/git13166956007/aster/security/OidcJwtAuthenticatorTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-94
+frontend-react/README.md
+  s_694d4270fbe560::t_cbafea0fbf2a64 1,3,5,7,9-12,14,16,18-21,24
+src/main/java/io/github/git13166956007/aster/skill/MariaDbSkillStateStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-94
+src/main/java/io/github/git13166956007/aster/tool/ShellToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-170
+src/main/java/io/github/git13166956007/aster/tool/ToolHandler.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-8
+src/main/java/io/github/git13166956007/aster/run/MariaDbRunStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-547
+src/main/java/io/github/git13166956007/aster/mcp/McpHealthStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-26
+src/main/java/io/github/git13166956007/aster/plan/MariaDbPlanStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-224
+src/main/resources/application.yml
+  s_694d4270fbe560::t_95cac2f0216a0b 3,9-12,20,29-34,36,38,40-47,49-57,59-66,68-70,72,75-76,79-83,85-88,90-94,96,98,100,103-105
+src/test/java/io/github/git13166956007/aster/model/ModelProviderTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-98
+src/main/java/io/github/git13166956007/aster/model/ExactTokenizer.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-69
+src/main/java/io/github/git13166956007/aster/context/ConversationSearchResult.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-8
+src/test/java/io/github/git13166956007/aster/event/EventBusTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-225
+src/main/java/io/github/git13166956007/aster/session/event/SessionEvent.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-27
+src/main/java/io/github/git13166956007/aster/team/TeamTask.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-46
+src/main/java/io/github/git13166956007/aster/agent/AgentRunContext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-56
+src/main/java/io/github/git13166956007/aster/skill/InMemorySkillStateStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-23
+src/main/java/io/github/git13166956007/aster/security/PermissionPolicyEngine.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-73
+src/main/java/io/github/git13166956007/aster/core/RuntimeServices.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-65
+src/main/java/io/github/git13166956007/aster/tool/LspToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-127
+src/main/java/io/github/git13166956007/aster/tool/ToolExecutionListener.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/workspace/MariaDbWorkspaceStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-115
+src/test/java/io/github/git13166956007/aster/agent/AgentRuntimePluginTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-84
+src/main/java/io/github/git13166956007/aster/agent/AgentEvents.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-43
+src/main/java/io/github/git13166956007/aster/agent/AgentProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/main/java/io/github/git13166956007/aster/agent/RemoteAsterSubAgentProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-69
+src/main/java/io/github/git13166956007/aster/event/MariaDbEventJournal.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-192
+src/main/java/io/github/git13166956007/aster/mcp/McpEndpointPolicy.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-71
+src/main/java/io/github/git13166956007/aster/plan/PlanStep.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-26
+src/main/java/io/github/git13166956007/aster/run/RunRecoveryCoordinator.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-150
+src/main/java/io/github/git13166956007/aster/security/LoginRateLimiter.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-79
+src/main/java/io/github/git13166956007/aster/tool/InMemoryToolProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/test/java/io/github/git13166956007/aster/security/HostHeaderFilterTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-64
+src/main/java/io/github/git13166956007/aster/mcp/McpServerRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-286
+src/main/java/io/github/git13166956007/aster/model/SecretCipher.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-83
+src/main/java/io/github/git13166956007/aster/security/InMemoryAuditLogger.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-47
+src/main/java/io/github/git13166956007/aster/model/MariaDbModelUsageStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-88
+src/main/java/io/github/git13166956007/aster/plugin/RuntimeServicePlugin.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-31
+src/main/java/io/github/git13166956007/aster/memory/MemoryRecord.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-19
+src/main/java/io/github/git13166956007/aster/mcp/McpResourceContent.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-8
+src/main/java/io/github/git13166956007/aster/agent/MariaDbAgentProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-160
+frontend-react/src/views/ChatView.tsx
+  s_694d4270fbe560::t_0d899883578792 119
+  s_694d4270fbe560::t_40b22a699d039f 3,96-118,120-131,1497
+  s_694d4270fbe560::t_95cac2f0216a0b 629,1129,1369,1418
+src/main/java/io/github/git13166956007/aster/context/ConversationSummary.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-8
+src/main/java/io/github/git13166956007/aster/plan/PlanData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-17
+src/main/java/io/github/git13166956007/aster/service/ServiceKey.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-38
+src/main/java/io/github/git13166956007/aster/todo/TodoItem.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-34
+src/test/java/io/github/git13166956007/aster/run/MariaDbRunStoreIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-221
+src/main/java/io/github/git13166956007/aster/agent/AgentExecutionOptions.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-52
+src/main/java/io/github/git13166956007/aster/security/MasterKeyResolver.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-24
+src/main/java/io/github/git13166956007/aster/plan/AdaptivePlanService.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-413
+src/main/java/io/github/git13166956007/aster/context/ContextRequest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-8
+src/main/java/io/github/git13166956007/aster/event/EventCancelledException.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/main/java/io/github/git13166956007/aster/sdk/ChatRequest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-25
+src/main/java/io/github/git13166956007/aster/plugin/PluginLease.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-9
+src/main/java/io/github/git13166956007/aster/context/InMemoryConversationStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-177
+src/main/java/io/github/git13166956007/aster/model/MariaDbModelProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-203
+src/main/java/io/github/git13166956007/aster/model/ModelConnectionPool.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-84
+src/main/java/io/github/git13166956007/aster/run/RunManager.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-329
+src/main/java/io/github/git13166956007/aster/session/event/SessionEventTypes.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-13
+src/main/java/io/github/git13166956007/aster/memory/MemoryStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/tool/ToolDefinition.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-28
+src/test/java/io/github/git13166956007/aster/agent/FailureMessageTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/workspace/WorkspaceProfile.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-14
+src/test/java/io/github/git13166956007/aster/bootstrap/AsterStudioApplicationTests.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-54
+src/main/java/io/github/git13166956007/aster/bootstrap/AsterStudioApplication.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-12
+src/main/java/io/github/git13166956007/aster/provider/deepseek/ModelQuotaException.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/main/java/io/github/git13166956007/aster/tool/ToolApprovalRequiredException.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-7
+src/main/java/io/github/git13166956007/aster/mcp/McpHealth.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-24
+docs/chat-resume-without-event-stream.md
+  s_694d4270fbe560::t_95cac2f0216a0b 3,7-10,23
+src/main/java/io/github/git13166956007/aster/model/ModelUsage.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-21
+src/test/java/io/github/git13166956007/aster/security/MasterKeyResolverTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-40
+src/main/java/io/github/git13166956007/aster/core/scope/Scope.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-140
+src/test/java/io/github/git13166956007/aster/run/ChatTurnManagerTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-37
+src/main/java/io/github/git13166956007/aster/mcp/McpResourceUpdate.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+settings.gradle
+  s_694d4270fbe560::t_95cac2f0216a0b 1
+src/main/java/io/github/git13166956007/aster/agent/AgentContinuationStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/model/ModelHealthStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-24
+src/main/java/io/github/git13166956007/aster/run/RunKind.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-30
+src/main/java/io/github/git13166956007/aster/agent/SubAgentProfileData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-51
+src/main/java/io/github/git13166956007/aster/agent/AgentStreamListener.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-12
+src/main/java/io/github/git13166956007/aster/context/ConversationStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-85
+src/main/java/io/github/git13166956007/aster/security/MariaDbApiKeyStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-140
+src/main/java/io/github/git13166956007/aster/agent/AgentTraceEvent.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-39
+src/test/java/io/github/git13166956007/aster/context/InMemoryConversationStoreTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-290
+src/test/java/io/github/git13166956007/aster/context/MariaDbConversationStoreIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-190
+src/main/java/io/github/git13166956007/aster/agent/SubAgentProfileRegistry.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-281
+src/test/java/io/github/git13166956007/aster/core/AsterRuntimeTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-304
+src/test/java/io/github/git13166956007/aster/event/MariaDbEventJournalIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-66
+src/main/java/io/github/git13166956007/aster/plugin/AsterServices.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-41
+src/main/java/io/github/git13166956007/aster/security/PolicyEngine.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-6
+src/main/java/io/github/git13166956007/aster/session/JsonlSessionStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-39
+src/test/java/io/github/git13166956007/aster/agent/AgentProfileRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-78
+src/main/java/io/github/git13166956007/aster/attachment/ChatAttachment.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-6
+src/main/java/io/github/git13166956007/aster/plugin/PluginVersion.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-50
+src/main/java/io/github/git13166956007/aster/workspace/WorkspaceStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/main/java/io/github/git13166956007/aster/agent/SubAgentSession.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-16
+src/main/java/io/github/git13166956007/aster/agent/ChatModel.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-50
+src/main/java/io/github/git13166956007/aster/event/EventBus.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-258
+src/main/java/io/github/git13166956007/aster/plugin/AsterPlugin.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-30
+docker-compose.yml
+  s_694d4270fbe560::t_803cb98ed28093 1-2,15
+  s_694d4270fbe560::t_95cac2f0216a0b 6,9-12,17
+src/main/java/io/github/git13166956007/aster/memory/MariaDbMemoryStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-166
+src/test/java/io/github/git13166956007/aster/plan/PlanExecutorTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-254
+src/main/java/io/github/git13166956007/aster/webhook/WebhookSubscription.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-19
+docs/runtime-roadmap.md
+  s_694d4270fbe560::t_95cac2f0216a0b 35
+src/main/java/db/migration/V2__Rename_legacy_tables.java
+  s_694d4270fbe560::t_07fa447d3da6ae 8,10,44-69,71-75
+  s_694d4270fbe560::t_d4ded9c324ba1d 1-7,9,11-43,70,76-82
+frontend-react/src/App.tsx
+  s_694d4270fbe560::t_3670a1809ce4e5 1,27-38,266,280
+  s_694d4270fbe560::t_95cac2f0216a0b 81,84
+src/main/java/io/github/git13166956007/aster/agent/AgentProfile.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-39
+src/main/java/io/github/git13166956007/aster/plugin/PluginCapability.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-70
+src/main/java/io/github/git13166956007/aster/mcp/McpResourceSubscriptionStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-13
+src/test/java/io/github/git13166956007/aster/agent/AgentRunRecoveryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-97
+src/main/java/io/github/git13166956007/aster/event/EventJournal.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-19
+src/test/java/io/github/git13166956007/aster/todo/MariaDbTodoStoreIntegrationTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-41
+src/main/java/io/github/git13166956007/aster/run/RunData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-20
+src/main/java/io/github/git13166956007/aster/model/InMemoryModelUsageStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-23
+src/main/java/io/github/git13166956007/aster/session/event/SessionEventPage.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/main/java/io/github/git13166956007/aster/security/SecurityContext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-27
+src/main/java/io/github/git13166956007/aster/team/TeamManager.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-91
+src/main/java/io/github/git13166956007/aster/run/InMemoryChatTurnStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-40
+src/main/java/io/github/git13166956007/aster/web/AsterController.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-2068
+src/main/java/io/github/git13166956007/aster/model/ModelProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-22
+src/main/java/io/github/git13166956007/aster/plan/PlanStatus.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-36
+src/test/java/io/github/git13166956007/aster/plan/PlanRegistryTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-154
+src/main/java/io/github/git13166956007/aster/run/RunEvent.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-13
+src/test/java/io/github/git13166956007/aster/run/RunLiveTextTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-44
+src/main/java/io/github/git13166956007/aster/mcp/McpHealthData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/test/java/io/github/git13166956007/aster/plan/AdaptivePlanServiceTest.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-292
+README.md
+  s_694d4270fbe560::t_0c2d40b7f6bce8 1,5,7-12,14,16,18,20,22,24-26,30,37,40,43-47,49,55,57,60-62,65-69,71,73,76-79,82-84,86,88,90,95,100,102-107,153,155,201
+  s_694d4270fbe560::t_4396646110eec2 3
+  s_694d4270fbe560::t_cbafea0fbf2a64 19
+  s_694d4270fbe560::t_95cac2f0216a0b 52,98,108,111,114,121,123,125,127,129,131,133,135,139,157,159,163,169,172-176,182-190,193,195,199,203,205,222,232
+  s_694d4270fbe560::t_d51b789d53c58a 33,35
+  s_694d4270fbe560::t_c6d1384dab7b57 36
+src/main/java/io/github/git13166956007/aster/core/profile/ProfilePatch.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-24
+.gitignore
+  s_694d4270fbe560::t_0fd0fb97368f2d 13-14
+  s_694d4270fbe560::t_95cac2f0216a0b 11
+src/main/java/io/github/git13166956007/aster/agent/AgentRunRecovery.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-83
+src/main/java/io/github/git13166956007/aster/run/RunSpec.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-18
+src/main/java/io/github/git13166956007/aster/agent/SubAgentProfileStore.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-11
+src/main/java/io/github/git13166956007/aster/agent/SubAgentSessionData.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-12
+src/main/java/io/github/git13166956007/aster/security/OidcJwtAuthenticator.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-229
+src/main/java/io/github/git13166956007/aster/security/PolicyDecision.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-21
+src/main/java/io/github/git13166956007/aster/event/EventNext.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-6
+src/main/java/io/github/git13166956007/aster/security/Principal.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-16
+src/main/java/io/github/git13166956007/aster/sdk/AsterClient.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-267
+src/main/java/io/github/git13166956007/aster/session/event/SessionEventIds.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-15
+src/main/java/io/github/git13166956007/aster/tool/HttpFetchToolProvider.java
+  s_694d4270fbe560::t_95cac2f0216a0b 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9a045ba4ecc7d38c65e060b6c9ac69f547054c18",
+  "prompts": {},
+  "sessions": {
+    "s_694d4270fbe560": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f0e-7586-7f03-b97d-8bc371234bc9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "sherlock <sherlock09271207@gmail.com>"
+    }
+  }
+}
