@@ -1,0 +1,27 @@
+frontend-react/src/components/ai-elements/model-selector.tsx
+  s_694d4270fbe560::t_a8a7d0955a6f95 1-2,4-8,19-23,26-61
+frontend-react/src/views/ChatView.tsx
+  s_694d4270fbe560::t_d8f4d6870bed6e 1423
+frontend-react/public/favicon.svg
+  s_694d4270fbe560::t_a8a7d0955a6f95 2-4
+frontend-react/index.html
+  s_694d4270fbe560::t_d8f4d6870bed6e 5,7
+frontend-react/src/App.tsx
+  s_694d4270fbe560::t_d8f4d6870bed6e 133-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e6f424ecf897fb038c822208f173e9ba71b8682",
+  "prompts": {},
+  "sessions": {
+    "s_694d4270fbe560": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f0e-7586-7f03-b97d-8bc371234bc9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "sherlock <sherlock09271207@gmail.com>"
+    }
+  }
+}
