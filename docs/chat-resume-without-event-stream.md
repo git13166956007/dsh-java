@@ -1,5 +1,7 @@
 # 聊天内容持久化与断线恢复
 
+**简体中文** | [English](chat-resume-without-event-stream.en.md)
+
 当前项目处于开发阶段，不迁移旧聊天数据。数据库不再保存原始 SSE 片段；当前实现不使用旧版 `aster_run_stream_chunk`，也不提供旧数据迁移。`aster_event_journal` 仍用于其他运行事件，但 `agent.model.delta` 只经过事件处理器，不写入该日志；请求、响应和工具结果等其他事件仍可能包含较大的内容。
 
 ## 数据分工

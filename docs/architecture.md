@@ -1,5 +1,7 @@
 # 架构说明
 
+**简体中文** | [English](architecture.en.md)
+
 本文描述当前实现边界；具体接口和配置见[运行时参考](runtime-reference.md)。
 
 ## 组成

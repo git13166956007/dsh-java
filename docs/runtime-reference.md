@@ -1,5 +1,7 @@
 # 运行时参考
 
+**简体中文** | [English](runtime-reference.en.md)
+
 本文整理模型、运行、持久化、安全及扩展能力的配置和接口。快速启动请参阅 [README](../README.md)。
 
 ## 对话与附件

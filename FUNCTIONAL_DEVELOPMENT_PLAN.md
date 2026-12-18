@@ -1,5 +1,7 @@
 # aster-studio 功能开发与完成路线图
 
+**简体中文** | [English](FUNCTIONAL_DEVELOPMENT_PLAN.en.md)
+
 > 更新日期：2026-12-18
 > 评估范围：`dev` 分支及当前工作区；实现状态以代码和各项验证结果为准。
 > 目标：面向企业 SaaS / 私有化的 Java Agent Runtime 1.0。

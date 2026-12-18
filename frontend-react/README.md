@@ -1,5 +1,7 @@
 # Aster Studio 前端
 
+**简体中文** | [English](README.en.md)
+
 React、TypeScript 和 Vite 实现的 Aster Studio 界面。完整的环境要求、数据库和后端启动步骤见[项目 README](../README.md)。
 
 ## 开发

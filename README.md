@@ -1,5 +1,7 @@
 # Aster Studio
 
+**简体中文** | [English](README.en.md)
+
 Aster Studio 是一个基于 Java Agent Runtime 的本地智能体工作台，提供对话、模型与工具管理、运行记录和计划能力。
 
 ## 功能
