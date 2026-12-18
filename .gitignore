@@ -8,7 +8,10 @@ output/playwright/
 .playwright-cli/
 .env
 .env.*
+.aster-secret-key
 .dsh-secret-key
+.dsh-previous-secret-key
+.aster-previous-secret-key
 !.env.example
 *.class
 .idea/

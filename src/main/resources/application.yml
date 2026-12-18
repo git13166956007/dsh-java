@@ -1,15 +1,15 @@
 spring:
   application:
-    name: dsh-java
+    name: aster-studio
   servlet:
     multipart:
       max-file-size: 10MB
       max-request-size: 11MB
   flyway:
-    enabled: ${DSH_FLYWAY_ENABLED:true}
-    url: ${spring.datasource.url:${DSH_DB_URL:jdbc:mariadb://127.0.0.1:3307/dsh}}
-    user: ${spring.datasource.username:${DSH_DB_USER:dsh}}
-    password: ${spring.datasource.password:${DSH_DB_PASSWORD:dsh-local-password}}
+    enabled: ${ASTER_FLYWAY_ENABLED:true}
+    url: ${spring.datasource.url:${ASTER_DB_URL:jdbc:mariadb://127.0.0.1:3307/aster}}
+    user: ${spring.datasource.username:${ASTER_DB_USER:aster}}
+    password: ${spring.datasource.password:${ASTER_DB_PASSWORD:aster-local-password}}
     baseline-on-migrate: true
     baseline-version: '1'
     locations: classpath:db/migration
@@ -17,7 +17,7 @@ spring:
 server:
   port: ${SERVER_PORT:18080}
 
-dsh:
+aster:
   model:
     provider: ${DEEPSEEK_PROVIDER:deepseek}
     base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
@@ -26,80 +26,80 @@ dsh:
     proxy-host: ${DEEPSEEK_PROXY_HOST:}
     proxy-port: ${DEEPSEEK_PROXY_PORT:0}
   persistence:
-    enabled: ${DSH_PERSISTENCE_ENABLED:true}
-    jdbc-url: ${DSH_DB_URL:jdbc:mariadb://127.0.0.1:3307/dsh}
-    username: ${DSH_DB_USER:dsh}
-    password: ${DSH_DB_PASSWORD:dsh-local-password}
-    max-history-messages: ${DSH_MAX_HISTORY_MESSAGES:24}
-    max-context-tokens: ${DSH_MAX_CONTEXT_TOKENS:12000}
+    enabled: ${ASTER_PERSISTENCE_ENABLED:true}
+    jdbc-url: ${ASTER_DB_URL:jdbc:mariadb://127.0.0.1:3307/aster}
+    username: ${ASTER_DB_USER:aster}
+    password: ${ASTER_DB_PASSWORD:aster-local-password}
+    max-history-messages: ${ASTER_MAX_HISTORY_MESSAGES:24}
+    max-context-tokens: ${ASTER_MAX_CONTEXT_TOKENS:12000}
   context:
-    max-provider-tokens: ${DSH_CONTEXT_MAX_PROVIDER_TOKENS:4000}
+    max-provider-tokens: ${ASTER_CONTEXT_MAX_PROVIDER_TOKENS:4000}
   security:
-    allowed-hosts: ${DSH_SECURITY_ALLOWED_HOSTS:localhost,127.0.0.1,[::1]}
+    allowed-hosts: ${ASTER_SECURITY_ALLOWED_HOSTS:localhost,127.0.0.1,[::1]}
     kms:
-      enabled: ${DSH_KMS_ENABLED:false}
-      provider: ${DSH_KMS_PROVIDER:aws-secrets-manager}
-      current-secret-id: ${DSH_KMS_CURRENT_SECRET_ID:}
-      current-secret-field: ${DSH_KMS_CURRENT_SECRET_FIELD:secret}
-    previous-secret-id: ${DSH_KMS_PREVIOUS_SECRET_ID:}
-    previous-secret-field: ${DSH_KMS_PREVIOUS_SECRET_FIELD:secret}
-    region: ${DSH_KMS_REGION:}
-    endpoint: ${DSH_KMS_ENDPOINT:}
+      enabled: ${ASTER_KMS_ENABLED:false}
+      provider: ${ASTER_KMS_PROVIDER:aws-secrets-manager}
+      current-secret-id: ${ASTER_KMS_CURRENT_SECRET_ID:}
+      current-secret-field: ${ASTER_KMS_CURRENT_SECRET_FIELD:secret}
+    previous-secret-id: ${ASTER_KMS_PREVIOUS_SECRET_ID:}
+    previous-secret-field: ${ASTER_KMS_PREVIOUS_SECRET_FIELD:secret}
+    region: ${ASTER_KMS_REGION:}
+    endpoint: ${ASTER_KMS_ENDPOINT:}
     oidc:
-      enabled: ${DSH_OIDC_ENABLED:false}
-      discovery-url: ${DSH_OIDC_DISCOVERY_URL:}
-      issuer: ${DSH_OIDC_ISSUER:}
-      audience: ${DSH_OIDC_AUDIENCE:}
-      tenant-claim: ${DSH_OIDC_TENANT_CLAIM:tid}
-      default-tenant: ${DSH_OIDC_DEFAULT_TENANT:default}
-      roles-claims: ${DSH_OIDC_ROLES_CLAIMS:roles}
-      group-roles: ${DSH_OIDC_GROUP_ROLES:}
-      key-cache-seconds: ${DSH_OIDC_KEY_CACHE_SECONDS:3600}
+      enabled: ${ASTER_OIDC_ENABLED:false}
+      discovery-url: ${ASTER_OIDC_DISCOVERY_URL:}
+      issuer: ${ASTER_OIDC_ISSUER:}
+      audience: ${ASTER_OIDC_AUDIENCE:}
+      tenant-claim: ${ASTER_OIDC_TENANT_CLAIM:tid}
+      default-tenant: ${ASTER_OIDC_DEFAULT_TENANT:default}
+      roles-claims: ${ASTER_OIDC_ROLES_CLAIMS:roles}
+      group-roles: ${ASTER_OIDC_GROUP_ROLES:}
+      key-cache-seconds: ${ASTER_OIDC_KEY_CACHE_SECONDS:3600}
     authorization:
-      tools-default-deny: ${DSH_AUTHORIZATION_TOOLS_DEFAULT_DENY:false}
-      role-tool-bindings: ${DSH_AUTHORIZATION_ROLE_TOOL_BINDINGS:}
-    secret-key: ${DSH_SECRET_KEY:}
-    secret-key-file: ${DSH_SECRET_KEY_FILE:.dsh-secret-key}
-    previous-secret-key: ${DSH_PREVIOUS_SECRET_KEY:}
-    previous-secret-key-file: ${DSH_PREVIOUS_SECRET_KEY_FILE:.dsh-previous-secret-key}
-    admin-api-key: ${DSH_ADMIN_API_KEY:}
-    enforce-authentication: ${DSH_ENFORCE_AUTHENTICATION:false}
+      tools-default-deny: ${ASTER_AUTHORIZATION_TOOLS_DEFAULT_DENY:false}
+      role-tool-bindings: ${ASTER_AUTHORIZATION_ROLE_TOOL_BINDINGS:}
+    secret-key: ${ASTER_SECRET_KEY:}
+    secret-key-file: ${ASTER_SECRET_KEY_FILE:.aster-secret-key}
+    previous-secret-key: ${ASTER_PREVIOUS_SECRET_KEY:}
+    previous-secret-key-file: ${ASTER_PREVIOUS_SECRET_KEY_FILE:.aster-previous-secret-key}
+    admin-api-key: ${ASTER_ADMIN_API_KEY:}
+    enforce-authentication: ${ASTER_ENFORCE_AUTHENTICATION:false}
     auth-rate-limit:
-      max-failures: ${DSH_AUTH_RATE_LIMIT_MAX_FAILURES:10}
-      failure-window-seconds: ${DSH_AUTH_RATE_LIMIT_FAILURE_WINDOW_SECONDS:300}
-      block-seconds: ${DSH_AUTH_RATE_LIMIT_BLOCK_SECONDS:300}
+      max-failures: ${ASTER_AUTH_RATE_LIMIT_MAX_FAILURES:10}
+      failure-window-seconds: ${ASTER_AUTH_RATE_LIMIT_FAILURE_WINDOW_SECONDS:300}
+      block-seconds: ${ASTER_AUTH_RATE_LIMIT_BLOCK_SECONDS:300}
   agent:
-    max-turns: ${DSH_AGENT_MAX_TURNS:8}
+    max-turns: ${ASTER_AGENT_MAX_TURNS:8}
   memory:
     auto-extract:
-      enabled: ${DSH_MEMORY_AUTO_EXTRACT_ENABLED:false}
-      max-records: ${DSH_MEMORY_AUTO_EXTRACT_MAX_RECORDS:3}
+      enabled: ${ASTER_MEMORY_AUTO_EXTRACT_ENABLED:false}
+      max-records: ${ASTER_MEMORY_AUTO_EXTRACT_MAX_RECORDS:3}
   tools:
     workspace:
-      enabled: ${DSH_WORKSPACE_TOOLS_ENABLED:false}
-      directory: ${DSH_WORKSPACE_DIR:.}
-      max-read-bytes: ${DSH_WORKSPACE_MAX_READ_BYTES:1000000}
-      max-write-bytes: ${DSH_WORKSPACE_MAX_WRITE_BYTES:1000000}
-      write-enabled: ${DSH_WORKSPACE_WRITE_ENABLED:false}
+      enabled: ${ASTER_WORKSPACE_TOOLS_ENABLED:false}
+      directory: ${ASTER_WORKSPACE_DIR:.}
+      max-read-bytes: ${ASTER_WORKSPACE_MAX_READ_BYTES:1000000}
+      max-write-bytes: ${ASTER_WORKSPACE_MAX_WRITE_BYTES:1000000}
+      write-enabled: ${ASTER_WORKSPACE_WRITE_ENABLED:false}
     process:
-      enabled: ${DSH_WORKSPACE_PROCESS_ENABLED:false}
-      allowed-commands: ${DSH_WORKSPACE_PROCESS_COMMANDS:}
-      max-timeout-seconds: ${DSH_WORKSPACE_PROCESS_MAX_TIMEOUT_SECONDS:120}
-      max-output-bytes: ${DSH_WORKSPACE_PROCESS_MAX_OUTPUT_BYTES:1000000}
+      enabled: ${ASTER_WORKSPACE_PROCESS_ENABLED:false}
+      allowed-commands: ${ASTER_WORKSPACE_PROCESS_COMMANDS:}
+      max-timeout-seconds: ${ASTER_WORKSPACE_PROCESS_MAX_TIMEOUT_SECONDS:120}
+      max-output-bytes: ${ASTER_WORKSPACE_PROCESS_MAX_OUTPUT_BYTES:1000000}
       sandbox:
-        enabled: ${DSH_WORKSPACE_PROCESS_SANDBOX_ENABLED:false}
-        image: ${DSH_WORKSPACE_PROCESS_SANDBOX_IMAGE:debian:stable-slim}
-        memory: ${DSH_WORKSPACE_PROCESS_SANDBOX_MEMORY:256m}
-        cpus: ${DSH_WORKSPACE_PROCESS_SANDBOX_CPUS:0.5}
-        read-only-workspace: ${DSH_WORKSPACE_PROCESS_SANDBOX_READ_ONLY_WORKSPACE:false}
+        enabled: ${ASTER_WORKSPACE_PROCESS_SANDBOX_ENABLED:false}
+        image: ${ASTER_WORKSPACE_PROCESS_SANDBOX_IMAGE:debian:stable-slim}
+        memory: ${ASTER_WORKSPACE_PROCESS_SANDBOX_MEMORY:256m}
+        cpus: ${ASTER_WORKSPACE_PROCESS_SANDBOX_CPUS:0.5}
+        read-only-workspace: ${ASTER_WORKSPACE_PROCESS_SANDBOX_READ_ONLY_WORKSPACE:false}
     shell:
-      enabled: ${DSH_SHELL_TOOL_ENABLED:true}
+      enabled: ${ASTER_SHELL_TOOL_ENABLED:true}
   skills:
-    directory: ${DSH_SKILLS_DIR:skills}
+    directory: ${ASTER_SKILLS_DIR:skills}
   plugins:
-    directory: ${DSH_PLUGINS_DIR:plugins}
+    directory: ${ASTER_PLUGINS_DIR:plugins}
   mcp:
     reconnect:
-      initial-delay-ms: ${DSH_MCP_RECONNECT_INITIAL_DELAY_MS:1000}
-      max-delay-ms: ${DSH_MCP_RECONNECT_MAX_DELAY_MS:60000}
-      max-attempts: ${DSH_MCP_RECONNECT_MAX_ATTEMPTS:8}
+      initial-delay-ms: ${ASTER_MCP_RECONNECT_INITIAL_DELAY_MS:1000}
+      max-delay-ms: ${ASTER_MCP_RECONNECT_MAX_DELAY_MS:60000}
+      max-attempts: ${ASTER_MCP_RECONNECT_MAX_ATTEMPTS:8}

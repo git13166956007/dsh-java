@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -24,18 +24,18 @@ import {
 import { api, type ConversationSummary, type RunSummary } from "@/utils/api";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import ChatView from "@/views/ChatView";
-import PlansView from "@/views/PlansView";
-import AgentsView from "@/views/AgentsView";
-import ConversationsView from "@/views/ConversationsView";
-import ModelsView from "@/views/ModelsView";
-import ToolsView from "@/views/ToolsView";
-import McpView from "@/views/McpView";
-import SkillsView from "@/views/SkillsView";
-import MemoriesView from "@/views/MemoriesView";
-import WorkspacesView from "@/views/WorkspacesView";
-import TeamsView from "@/views/TeamsView";
-import RunsView from "@/views/RunsView";
-import MetricsView from "@/views/MetricsView";
+const PlansView = lazy(() => import("@/views/PlansView"));
+const AgentsView = lazy(() => import("@/views/AgentsView"));
+const ConversationsView = lazy(() => import("@/views/ConversationsView"));
+const ModelsView = lazy(() => import("@/views/ModelsView"));
+const ToolsView = lazy(() => import("@/views/ToolsView"));
+const McpView = lazy(() => import("@/views/McpView"));
+const SkillsView = lazy(() => import("@/views/SkillsView"));
+const MemoriesView = lazy(() => import("@/views/MemoriesView"));
+const WorkspacesView = lazy(() => import("@/views/WorkspacesView"));
+const TeamsView = lazy(() => import("@/views/TeamsView"));
+const RunsView = lazy(() => import("@/views/RunsView"));
+const MetricsView = lazy(() => import("@/views/MetricsView"));
 
 const settings = [
   { to: "/models", label: "模型", icon: Cpu },
@@ -78,10 +78,10 @@ export default function App() {
 
   useEffect(() => {
     const refresh = () => void loadConversations();
-    window.addEventListener("dsh:conversation-updated", refresh);
+    window.addEventListener("aster:conversation-updated", refresh);
     const timer = window.setInterval(refresh, 2000);
     return () => {
-      window.removeEventListener("dsh:conversation-updated", refresh);
+      window.removeEventListener("aster:conversation-updated", refresh);
       window.clearInterval(timer);
     };
   }, []);
@@ -263,7 +263,7 @@ export default function App() {
       />
 
       <main className="relative min-w-0 flex-1 overflow-hidden">
-        <Routes>
+        <Suspense fallback={<div className="p-6 text-sm text-slate-500">加载中…</div>}><Routes>
           <Route path="/" element={<ChatView />} />
           <Route path="/conversations" element={<ConversationsView />} />
           <Route path="/runs" element={<RunsView />} />
@@ -277,7 +277,7 @@ export default function App() {
           <Route path="/workspaces" element={<WorkspacesView />} />
           <Route path="/teams" element={<TeamsView />} />
           <Route path="/metrics" element={<MetricsView />} />
-        </Routes>
+        </Routes></Suspense>
       </main>
     </div>
   );

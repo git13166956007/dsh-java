@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Check, Copy, Sparkles, TerminalIcon } from "lucide-react";
+import { Check, Copy, Download, FileText, Sparkles, TerminalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -91,6 +91,42 @@ function completeToolStep(steps: ProcessStep[] | undefined, data: { name?: strin
     && (data?.name == null || step.label === data.name));
   if (index >= 0) result[index] = { ...result[index], result: data?.result ?? "", completedAt: Date.now() };
   return result;
+}
+
+function publishedArtifacts(steps: ProcessStep[] | undefined): AttachmentSummary[] {
+  const files = new Map<string, AttachmentSummary>();
+  for (const step of steps || []) {
+    if (step.kind !== "tool" || step.label !== "publish_artifact" || !step.result) continue;
+    try {
+      const result = JSON.parse(step.result);
+      const file = result?.attachment;
+      if (result?.type === "chat_artifact" && typeof file?.fileId === "string"
+          && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(file.fileId)
+          && typeof file.name === "string" && typeof file.contentType === "string") {
+        files.set(file.fileId, file as AttachmentSummary);
+      }
+    } catch { /* An incomplete or failed tool result is not an artifact. */ }
+  }
+  return [...files.values()];
+}
+
+function ArtifactList({ files }: { files: AttachmentSummary[] }) {
+  if (!files.length) return null;
+  return <div className="flex max-w-full flex-wrap gap-3">
+    {files.map((file) => {
+      const url = `/api/v1/attachments/${encodeURIComponent(file.fileId)}`;
+      return <div key={file.fileId} className="max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white">
+        {file.contentType?.startsWith("image/") && <a href={url} target="_blank" rel="noreferrer" title={`查看 ${file.name}`}>
+          <img src={url} alt={file.name} loading="lazy" className="block max-h-[420px] max-w-full object-contain" />
+        </a>}
+        <div className="flex min-w-0 items-center gap-2 border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
+          <FileText className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate" title={file.name}>{file.name}</span>
+          <a href={url} download={file.name} aria-label={`下载 ${file.name}`} className="rounded p-1 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"><Download className="size-4" /></a>
+        </div>
+      </div>;
+    })}
+  </div>;
 }
 
 function stopReasoning(steps: ProcessStep[] | undefined): ProcessStep[] {
@@ -590,7 +626,7 @@ export default function ChatView() {
         setMessages((items) => [...items, { id: `run-error-${latest.id}`, role: "assistant", content: message, error: true }]);
         setStatus("error");
       } else setStatus("ready");
-      window.dispatchEvent(new Event("dsh:conversation-updated"));
+      window.dispatchEvent(new Event("aster:conversation-updated"));
       return true;
     }
 
@@ -1090,7 +1126,7 @@ export default function ChatView() {
               // with history when the URL gains this conversation id.
               replayedConversationId.current = completedConversationId;
               setSearchParams({ conversationId: completedConversationId }, { replace: true });
-              window.dispatchEvent(new Event("dsh:conversation-updated"));
+              window.dispatchEvent(new Event("aster:conversation-updated"));
             }
             lastRunId.current = data?.runId || lastRunId.current;
             activeRunId.current = data.runId || activeRunId.current;
@@ -1330,7 +1366,7 @@ export default function ChatView() {
               });
             } else {
               setApproval(null);
-              window.dispatchEvent(new Event("dsh:conversation-updated"));
+              window.dispatchEvent(new Event("aster:conversation-updated"));
             }
             setStatus("ready");
             return;
@@ -1379,7 +1415,7 @@ export default function ChatView() {
         if (generation !== conversationGeneration.current) return;
         setAttachments((items) => [...items, uploaded]);
       }
-      window.dispatchEvent(new Event("dsh:conversation-updated"));
+      window.dispatchEvent(new Event("aster:conversation-updated"));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : String(requestError));
     } finally {
@@ -1458,6 +1494,7 @@ export default function ChatView() {
                         </MessageResponse>
                       </MessageContent>
                     ) : null}
+                    {item.role === "assistant" && <ArtifactList files={publishedArtifacts(item.steps)} />}
                     {item.role === "user" && item.attachments?.length ? <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
                       {item.attachments.map((file) => <a key={file.fileId} href={`/api/v1/attachments/${encodeURIComponent(file.fileId)}`}
                         target="_blank" rel="noreferrer" title={file.name} className="overflow-hidden rounded-lg border bg-background text-sm hover:bg-muted">

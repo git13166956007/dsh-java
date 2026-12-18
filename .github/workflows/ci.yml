@@ -9,10 +9,10 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     env:
-      DSH_DB_URL: jdbc:mariadb://127.0.0.1:3307/dsh
-      DSH_DB_USER: dsh
-      DSH_DB_PASSWORD: dsh-local-password
-      DSH_SECRET_KEY: ci-only-master-key
+      ASTER_DB_URL: jdbc:mariadb://127.0.0.1:3307/aster
+      ASTER_DB_USER: aster
+      ASTER_DB_PASSWORD: aster-local-password
+      ASTER_SECRET_KEY: ci-only-master-key
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,7 +27,7 @@ jobs:
       - name: Wait for MariaDB
         run: |
           for i in $(seq 1 30); do
-            if docker compose exec -T mariadb mariadb-admin ping -h 127.0.0.1 -uroot -pdsh-local-root --silent; then
+            if docker compose exec -T mariadb mariadb-admin ping -h 127.0.0.1 -uroot -paster-local-root --silent; then
               exit 0
             fi
             sleep 2

@@ -3,7 +3,7 @@
 ## Verified In This Change
 
 - Plugin JAR loading supports an optional `plugins.sha256` allowlist. When present, every JAR must be pinned and hash-matched before discovery.
-- Plugin JAR manifests can declare `DSH-Plugin-Id`, `DSH-Plugin-Version`, `DSH-Plugin-Class`, dependency, and capability metadata. Manifest metadata is validated against the implementation, and the implementation is instantiated only during installation rather than discovery.
+- Plugin JAR manifests can declare `ASTER-Plugin-Id`, `ASTER-Plugin-Version`, `ASTER-Plugin-Class`, dependency, and capability metadata. Manifest metadata is validated against the implementation, and the implementation is instantiated only during installation rather than discovery.
 - Runtime services can be resolved with `leaseService`, which increments the owning plugin's lease so quiescence covers active service usage.
 - Run event writes return whether the event was newly inserted. Idempotent retries do not notify SSE subscribers a second time.
 - Run lifecycle state changes and lifecycle events remain one atomic store operation in MariaDB.
@@ -13,7 +13,7 @@
 
 ## Verified In This Change (2026-12-16)
 
-- Tenant isolation applied to all persistent tables: `dsh_session_event`, `dsh_session_event_head`, `dsh_memory`, `dsh_tool_definition`, `dsh_skill_state` plus MariaDB stores now filter by `tenant_id` on every CRUD operation.
+- Tenant isolation applied to all persistent tables: `aster_session_event`, `aster_session_event_head`, `aster_memory`, `aster_tool_definition`, `aster_skill_state` plus MariaDB stores now filter by `tenant_id` on every CRUD operation.
 - `RuntimeServices` bridge bean enables dynamic service resolution from the runtime Scope for long-lived Spring beans.
 - `AgentState` state machine with formal transitions: `IDLE → MODEL_CALLING → TOOL_EXECUTING → WAITING_APPROVAL → COMPLETED/CANCELLED/FAILED`. Run steering via `AgentInbox` with `POST /api/v1/runs/{id}/steer` endpoint.
 - `ProjectionCheckpoint` table tracks last-projected sequence per conversation for incremental rebuild verification.
@@ -66,7 +66,7 @@ There is no authenticated principal or `TenantContext` yet. Conversation, Run, M
 
 ### P1: Live Runtime replacement
 
-`AgentLoop` resolves services from the active `Scope`, but `DshController`, `McpClientManager`, `PlanExecutor`, and other Spring-managed long-lived components still hold constructor references. A runtime service-reference bridge or controlled component restart is required before replacing those services during live traffic.
+`AgentLoop` resolves services from the active `Scope`, but `AsterController`, `McpClientManager`, `PlanExecutor`, and other Spring-managed long-lived components still hold constructor references. A runtime service-reference bridge or controlled component restart is required before replacing those services during live traffic.
 
 ### P1: Distributed execution
 

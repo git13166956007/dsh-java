@@ -1,7 +1,7 @@
-CREATE DATABASE IF NOT EXISTS dsh CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE dsh;
+CREATE DATABASE IF NOT EXISTS aster CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE aster;
 
-CREATE TABLE IF NOT EXISTS dsh_workspace_profile (
+CREATE TABLE IF NOT EXISTS aster_workspace_profile (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     name VARCHAR(128) NOT NULL UNIQUE,
     directory VARCHAR(1000) NOT NULL,
@@ -16,11 +16,11 @@ CREATE TABLE IF NOT EXISTS dsh_workspace_profile (
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    INDEX idx_dsh_workspace_active (active, enabled),
-    INDEX idx_dsh_workspace_tenant (tenant_id, active, enabled)
+    INDEX idx_aster_workspace_active (active, enabled),
+    INDEX idx_aster_workspace_tenant (tenant_id, active, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_conversation (
+CREATE TABLE IF NOT EXISTS aster_conversation (
     id CHAR(36) NOT NULL PRIMARY KEY,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     title VARCHAR(255) NOT NULL,
@@ -28,10 +28,10 @@ CREATE TABLE IF NOT EXISTS dsh_conversation (
     summary_message_count INT NOT NULL DEFAULT 0,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
-    ,INDEX idx_dsh_conversation_tenant (tenant_id, updated_at)
+    ,INDEX idx_aster_conversation_tenant (tenant_id, updated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_session_event (
+CREATE TABLE IF NOT EXISTS aster_session_event (
     id CHAR(36) NOT NULL PRIMARY KEY,
     session_id CHAR(36) NOT NULL,
     sequence_no BIGINT NOT NULL,
@@ -39,18 +39,18 @@ CREATE TABLE IF NOT EXISTS dsh_session_event (
     event_type VARCHAR(128) NOT NULL,
     payload_json LONGTEXT NOT NULL,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
-    UNIQUE KEY uq_dsh_session_event_sequence (session_id, tenant_id, sequence_no),
-    INDEX idx_dsh_session_event_session (session_id, tenant_id, sequence_no)
+    UNIQUE KEY uq_aster_session_event_sequence (session_id, tenant_id, sequence_no),
+    INDEX idx_aster_session_event_session (session_id, tenant_id, sequence_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_session_event_head (
+CREATE TABLE IF NOT EXISTS aster_session_event_head (
     session_id CHAR(36) NOT NULL,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     sequence_no BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (session_id, tenant_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_tool_definition (
+CREATE TABLE IF NOT EXISTS aster_tool_definition (
     name VARCHAR(128) NOT NULL,
     source_type VARCHAR(32) NOT NULL,
     source_id VARCHAR(255) NULL,
@@ -63,11 +63,11 @@ CREATE TABLE IF NOT EXISTS dsh_tool_definition (
     version BIGINT NOT NULL DEFAULT 1,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (name, tenant_id),
-    INDEX idx_dsh_tool_source (source_type, source_id),
-    INDEX idx_dsh_tool_tenant (tenant_id, source_type, name)
+    INDEX idx_aster_tool_source (source_type, source_id),
+    INDEX idx_aster_tool_tenant (tenant_id, source_type, name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_mcp_server (
+CREATE TABLE IF NOT EXISTS aster_mcp_server (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     name VARCHAR(128) NOT NULL UNIQUE,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
@@ -83,10 +83,10 @@ CREATE TABLE IF NOT EXISTS dsh_mcp_server (
     approval_required BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
-    ,INDEX idx_dsh_mcp_tenant (tenant_id, enabled)
+    ,INDEX idx_aster_mcp_tenant (tenant_id, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_memory (
+CREATE TABLE IF NOT EXISTS aster_memory (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     namespace VARCHAR(128) NOT NULL,
     subject_key VARCHAR(255) NOT NULL,
@@ -97,12 +97,12 @@ CREATE TABLE IF NOT EXISTS dsh_memory (
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    INDEX idx_dsh_memory_subject (namespace, subject_key, updated_at),
-    INDEX idx_dsh_memory_tenant (tenant_id, namespace, subject_key),
-    FULLTEXT INDEX ft_dsh_memory_content (content)
+    INDEX idx_aster_memory_subject (namespace, subject_key, updated_at),
+    INDEX idx_aster_memory_tenant (tenant_id, namespace, subject_key),
+    FULLTEXT INDEX ft_aster_memory_content (content)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_skill_state (
+CREATE TABLE IF NOT EXISTS aster_skill_state (
     skill_id VARCHAR(255) NOT NULL,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     enabled BOOLEAN NOT NULL,
@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS dsh_skill_state (
     PRIMARY KEY (skill_id, tenant_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_run (
+CREATE TABLE IF NOT EXISTS aster_run (
     id CHAR(36) NOT NULL PRIMARY KEY,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     parent_run_id CHAR(36) NULL,
@@ -125,21 +125,21 @@ CREATE TABLE IF NOT EXISTS dsh_run (
     completed_at TIMESTAMP(3) NULL,
     error_text LONGTEXT NULL,
     output_text LONGTEXT NULL,
-    INDEX idx_dsh_run_parent (parent_run_id),
-    INDEX idx_dsh_run_plan (plan_id),
-    INDEX idx_dsh_run_conversation (conversation_id),
-    INDEX idx_dsh_run_started (started_at),
-    INDEX idx_dsh_run_tenant (tenant_id, started_at)
+    INDEX idx_aster_run_parent (parent_run_id),
+    INDEX idx_aster_run_plan (plan_id),
+    INDEX idx_aster_run_conversation (conversation_id),
+    INDEX idx_aster_run_started (started_at),
+    INDEX idx_aster_run_tenant (tenant_id, started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_agent_continuation (
+CREATE TABLE IF NOT EXISTS aster_agent_continuation (
     run_id CHAR(36) NOT NULL PRIMARY KEY,
     payload LONGTEXT NOT NULL,
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    CONSTRAINT fk_dsh_agent_continuation_run FOREIGN KEY (run_id) REFERENCES dsh_run(id) ON DELETE CASCADE
+    CONSTRAINT fk_aster_agent_continuation_run FOREIGN KEY (run_id) REFERENCES aster_run(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_model_profile (
+CREATE TABLE IF NOT EXISTS aster_model_profile (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     name VARCHAR(128) NOT NULL,
     provider VARCHAR(64) NOT NULL,
@@ -167,10 +167,10 @@ CREATE TABLE IF NOT EXISTS dsh_model_profile (
     output_price_per_million_tokens DOUBLE NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    INDEX idx_dsh_model_active (active, enabled)
+    INDEX idx_aster_model_active (active, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_model_health (
+CREATE TABLE IF NOT EXISTS aster_model_health (
     model_id VARCHAR(64) NOT NULL PRIMARY KEY,
     status VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
     success_count BIGINT NOT NULL DEFAULT 0,
@@ -181,7 +181,7 @@ CREATE TABLE IF NOT EXISTS dsh_model_health (
     last_error TEXT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_model_usage (
+CREATE TABLE IF NOT EXISTS aster_model_usage (
     model_id VARCHAR(64) NOT NULL PRIMARY KEY,
     request_count BIGINT NOT NULL DEFAULT 0,
     prompt_tokens BIGINT NOT NULL DEFAULT 0,
@@ -191,7 +191,7 @@ CREATE TABLE IF NOT EXISTS dsh_model_usage (
     last_used_at TIMESTAMP(3) NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_mcp_health (
+CREATE TABLE IF NOT EXISTS aster_mcp_health (
     server_id VARCHAR(64) NOT NULL PRIMARY KEY,
     status VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
     success_count BIGINT NOT NULL DEFAULT 0,
@@ -203,17 +203,17 @@ CREATE TABLE IF NOT EXISTS dsh_mcp_health (
     last_error TEXT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_mcp_resource_subscription (
+CREATE TABLE IF NOT EXISTS aster_mcp_resource_subscription (
     server_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
     uri TEXT NOT NULL,
     uri_hash BINARY(32) NOT NULL,
     subscribed_at TIMESTAMP(3) NOT NULL,
     PRIMARY KEY (server_id, uri_hash),
-    CONSTRAINT fk_dsh_mcp_subscription_server FOREIGN KEY (server_id)
-        REFERENCES dsh_mcp_server(id) ON DELETE CASCADE
+    CONSTRAINT fk_aster_mcp_subscription_server FOREIGN KEY (server_id)
+        REFERENCES aster_mcp_server(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_agent_profile (
+CREATE TABLE IF NOT EXISTS aster_agent_profile (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     name VARCHAR(128) NOT NULL,
@@ -231,10 +231,10 @@ CREATE TABLE IF NOT EXISTS dsh_agent_profile (
     active BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    INDEX idx_dsh_agent_active (active, enabled)
+    INDEX idx_aster_agent_active (active, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_event_journal (
+CREATE TABLE IF NOT EXISTS aster_event_journal (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     event_name VARCHAR(255) NOT NULL,
     payload_json LONGTEXT NOT NULL,
@@ -243,10 +243,10 @@ CREATE TABLE IF NOT EXISTS dsh_event_journal (
     reason TEXT NULL,
     error TEXT NULL,
     occurred_at TIMESTAMP(3) NOT NULL,
-    INDEX idx_dsh_event_journal_time (occurred_at, id)
+    INDEX idx_aster_event_journal_time (occurred_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_sub_agent_profile (
+CREATE TABLE IF NOT EXISTS aster_sub_agent_profile (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     name VARCHAR(128) NOT NULL,
@@ -267,22 +267,22 @@ CREATE TABLE IF NOT EXISTS dsh_sub_agent_profile (
     permissions_json TEXT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    INDEX idx_dsh_sub_agent_enabled (enabled),
-    INDEX idx_dsh_sub_agent_tenant (tenant_id, enabled)
+    INDEX idx_aster_sub_agent_enabled (enabled),
+    INDEX idx_aster_sub_agent_tenant (tenant_id, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_sub_agent_session (
+CREATE TABLE IF NOT EXISTS aster_sub_agent_session (
     id CHAR(36) NOT NULL PRIMARY KEY,
     profile_id VARCHAR(64) NOT NULL,
     conversation_id CHAR(36) NOT NULL UNIQUE,
     status VARCHAR(16) NOT NULL,
     created_at TIMESTAMP(3) NOT NULL,
     updated_at TIMESTAMP(3) NOT NULL,
-    INDEX idx_dsh_sub_agent_session_profile (profile_id),
-    INDEX idx_dsh_sub_agent_session_status (status)
+    INDEX idx_aster_sub_agent_session_profile (profile_id),
+    INDEX idx_aster_sub_agent_session_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_plan (
+CREATE TABLE IF NOT EXISTS aster_plan (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     title VARCHAR(255) NOT NULL,
@@ -294,12 +294,12 @@ CREATE TABLE IF NOT EXISTS dsh_plan (
     status VARCHAR(32) NOT NULL,
     created_at TIMESTAMP(3) NOT NULL,
     updated_at TIMESTAMP(3) NOT NULL,
-    INDEX idx_dsh_plan_status (status),
-    INDEX idx_dsh_plan_updated (updated_at),
-    INDEX idx_dsh_plan_tenant (tenant_id, updated_at)
+    INDEX idx_aster_plan_status (status),
+    INDEX idx_aster_plan_updated (updated_at),
+    INDEX idx_aster_plan_tenant (tenant_id, updated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_plan_step (
+CREATE TABLE IF NOT EXISTS aster_plan_step (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     plan_id VARCHAR(64) NOT NULL,
     step_no INT NOT NULL,
@@ -313,12 +313,12 @@ CREATE TABLE IF NOT EXISTS dsh_plan_step (
     max_attempts INT NOT NULL DEFAULT 1,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    CONSTRAINT fk_dsh_plan_step_plan FOREIGN KEY (plan_id) REFERENCES dsh_plan (id) ON DELETE CASCADE,
-    UNIQUE KEY uq_dsh_plan_step_no (plan_id, step_no),
-    INDEX idx_dsh_plan_step_status (plan_id, status)
+    CONSTRAINT fk_aster_plan_step_plan FOREIGN KEY (plan_id) REFERENCES aster_plan (id) ON DELETE CASCADE,
+    UNIQUE KEY uq_aster_plan_step_no (plan_id, step_no),
+    INDEX idx_aster_plan_step_status (plan_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_api_key (
+CREATE TABLE IF NOT EXISTS aster_api_key (
     key_hash CHAR(64) NOT NULL PRIMARY KEY,
     user_id VARCHAR(128) NOT NULL,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
@@ -326,10 +326,10 @@ CREATE TABLE IF NOT EXISTS dsh_api_key (
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-    INDEX idx_dsh_api_key_tenant (tenant_id, enabled)
+    INDEX idx_aster_api_key_tenant (tenant_id, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_audit_event (
+CREATE TABLE IF NOT EXISTS aster_audit_event (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     user_id VARCHAR(128) NOT NULL,
@@ -339,11 +339,11 @@ CREATE TABLE IF NOT EXISTS dsh_audit_event (
     outcome VARCHAR(32) NOT NULL,
     detail TEXT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-    INDEX idx_dsh_audit_tenant_time (tenant_id, created_at DESC),
-    INDEX idx_dsh_audit_user (user_id, created_at DESC)
+    INDEX idx_aster_audit_tenant_time (tenant_id, created_at DESC),
+    INDEX idx_aster_audit_user (user_id, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_run_display_item (
+CREATE TABLE IF NOT EXISTS aster_run_display_item (
     tenant_id VARCHAR(128) NOT NULL,
     run_id CHAR(36) NOT NULL,
     first_seq BIGINT NOT NULL,
@@ -357,7 +357,7 @@ CREATE TABLE IF NOT EXISTS dsh_run_display_item (
     PRIMARY KEY (tenant_id, run_id, event_seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_run_content_block (
+CREATE TABLE IF NOT EXISTS aster_run_content_block (
     tenant_id VARCHAR(128) NOT NULL,
     run_id CHAR(36) NOT NULL,
     item_seq BIGINT NOT NULL,
@@ -366,7 +366,7 @@ CREATE TABLE IF NOT EXISTS dsh_run_content_block (
     PRIMARY KEY (tenant_id, run_id, item_seq, block_index)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_chat_turn (
+CREATE TABLE IF NOT EXISTS aster_chat_turn (
     id CHAR(36) NOT NULL PRIMARY KEY,
     tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
     conversation_id CHAR(36) NOT NULL,
@@ -376,6 +376,6 @@ CREATE TABLE IF NOT EXISTS dsh_chat_turn (
     root_run_id CHAR(36) NULL,
     created_at TIMESTAMP(3) NOT NULL,
     updated_at TIMESTAMP(3) NOT NULL,
-    UNIQUE KEY uq_dsh_chat_turn_request (tenant_id, conversation_id, request_id),
-    INDEX idx_dsh_chat_turn_run (tenant_id, root_run_id)
+    UNIQUE KEY uq_aster_chat_turn_request (tenant_id, conversation_id, request_id),
+    INDEX idx_aster_chat_turn_run (tenant_id, root_run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

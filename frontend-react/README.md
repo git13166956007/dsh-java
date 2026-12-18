@@ -1,32 +1,24 @@
-# React + TypeScript + Vite
+# Aster Studio 前端
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React、TypeScript 和 Vite 实现的 Aster Studio 界面。完整的环境要求、数据库和后端启动步骤见[项目 README](../README.md)。
 
-Currently, two official plugins are available:
+## 开发
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+需要 Node.js 22.12 或更高版本。先在项目根目录启动后端，再在本目录执行：
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+访问 <http://localhost:5174>。开发服务器默认将 `/api` 代理到 `http://localhost:18080`；可用 `VITE_API_TARGET` 指定其他后端地址。
+
+## 检查与构建
+
+```bash
+npm run lint
+npm run build
+npm run preview
+```
+
+构建产物保存在 `dist/`；`preview` 用于本地预览构建产物。

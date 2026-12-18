@@ -32,7 +32,7 @@ Active Agents can now call `delegate_to_subagent` when enabled execution profile
 The local MariaDB service is intentionally independent from application startup. Its data directory is mounted at:
 
 ```text
-../venus/mariadb/dsh-java/data
+../venus/mariadb/aster-studio/data
 ```
 
 Start it with:

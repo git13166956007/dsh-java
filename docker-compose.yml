@@ -1,18 +1,20 @@
+name: aster-studio
+
 services:
   mariadb:
     image: mariadb:10.6.18
-    container_name: dsh-java-mariadb
+    container_name: aster-studio-mariadb
     restart: unless-stopped
     environment:
-      MARIADB_ROOT_PASSWORD: ${DSH_DB_ROOT_PASSWORD:-dsh-local-root}
-      MARIADB_DATABASE: dsh
-      MARIADB_USER: dsh
-      MARIADB_PASSWORD: ${DSH_DB_PASSWORD:-dsh-local-password}
+      MARIADB_ROOT_PASSWORD: ${ASTER_DB_ROOT_PASSWORD:-aster-local-root}
+      MARIADB_DATABASE: aster
+      MARIADB_USER: aster
+      MARIADB_PASSWORD: ${ASTER_DB_PASSWORD:-aster-local-password}
       TZ: Asia/Shanghai
     ports:
-      - "${DSH_DB_PORT:-3307}:3306"
+      - "127.0.0.1:${ASTER_DB_PORT:-3307}:3306"
     volumes:
-      - ../venus/mariadb/dsh-java/data:/var/lib/mysql
+      - ../venus/mariadb/aster-studio/data:/var/lib/mysql
       - ./docker/mariadb/init:/docker-entrypoint-initdb.d:ro
     command:
       - --character-set-server=utf8mb4

@@ -18,7 +18,7 @@ web -> core
 
 ## Runtime Composition
 
-`DshRuntime` owns a root `Scope`. Every plugin receives a child Scope; services, event subscriptions, and cleanup effects are owned by that Scope and released together during uninstall or shutdown. The built-in services are installed through `RuntimeServicePlugin`, and `AgentLoop` resolves them from the active execution Scope. This makes the kernel-facing runtime services replaceable without changing the host API; Spring transport/orchestration beans still capture constructor references and need a runtime service reference bridge before safe hot replacement during live traffic.
+`AsterRuntime` owns a root `Scope`. Every plugin receives a child Scope; services, event subscriptions, and cleanup effects are owned by that Scope and released together during uninstall or shutdown. The built-in services are installed through `RuntimeServicePlugin`, and `AgentLoop` resolves them from the active execution Scope. This makes the kernel-facing runtime services replaceable without changing the host API; Spring transport/orchestration beans still capture constructor references and need a runtime service reference bridge before safe hot replacement during live traffic.
 
 `AgentLoop` creates one child Scope per execution. It resolves runtime services from that Scope with constructor-injected dependencies as a compatibility fallback. `RuntimeProfile` is immutable and `ProfilePatch` is a sparse overlay for model selection, system instructions, tool/Skill capabilities, and permissions.
 
@@ -35,7 +35,7 @@ MCP HTTP endpoints are normalized before persistence. Sensitive query parameters
 The root package follows the repository owner using reverse-domain notation:
 
 ```text
-io.github.git13166956007.dsh
+io.github.git13166956007.aster
 ```
 
 The username used for Git commits is unrelated to Java package naming.
