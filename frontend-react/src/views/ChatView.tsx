@@ -1420,7 +1420,7 @@ export default function ChatView() {
             <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-4 py-16 text-center">
               <Sparkles className="size-10 text-muted-foreground/50" />
               <div>
-                <div className="font-medium">DSH Studio</div>
+                <div className="font-medium">Aster Studio</div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   从一句话开始，或输入 / 使用快捷指令
                 </p>

@@ -130,8 +130,8 @@ export default function App() {
               className="flex flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold text-slate-800 hover:bg-white/70"
               onClick={() => navigate("/")}
             >
-              <img src="/favicon.svg?v=2" alt="" className="size-7 rounded-lg" />
-              DSH Studio
+              <img src="/favicon.svg?v=3" alt="" className="size-7 rounded-lg" />
+              Aster Studio
             </button>
             <button
               aria-label="收起侧栏"
