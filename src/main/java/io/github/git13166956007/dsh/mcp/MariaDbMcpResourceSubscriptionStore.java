@@ -81,15 +81,27 @@ public final class MariaDbMcpResourceSubscriptionStore implements McpResourceSub
     }
 
     private void ensureSchema() {
-        try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement(
+        try (Connection connection = connection()) {
+            String collation;
+            try (PreparedStatement lookup = connection.prepareStatement(
+                    "SELECT COLLATION_NAME FROM information_schema.COLUMNS "
+                            + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='dsh_mcp_server' AND COLUMN_NAME='id'")) {
+                try (var rows = lookup.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("MCP server table is missing");
+                    collation = rows.getString(1);
+                }
+            }
+            if (collation == null || !collation.matches("utf8mb4_[A-Za-z0-9_]+"))
+                throw new SQLException("unsupported MCP server ID collation");
+            try (PreparedStatement statement = connection.prepareStatement(
                      "CREATE TABLE IF NOT EXISTS dsh_mcp_resource_subscription ("
-                             + "server_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL, "
+                             + "server_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE " + collation + " NOT NULL, "
                              + "uri TEXT NOT NULL, uri_hash BINARY(32) NOT NULL, "
                              + "subscribed_at TIMESTAMP(3) NOT NULL, PRIMARY KEY (server_id, uri_hash), "
                              + "CONSTRAINT fk_dsh_mcp_subscription_server FOREIGN KEY (server_id) "
                              + "REFERENCES dsh_mcp_server(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
-            statement.executeUpdate();
+                statement.executeUpdate();
+            }
         } catch (SQLException exception) {
             throw new IllegalStateException("failed to initialize MCP resource subscription schema", exception);
         }

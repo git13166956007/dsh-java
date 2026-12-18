@@ -18,28 +18,18 @@ export function formatElapsed(milliseconds: number): string {
   return `${remainder} 秒`;
 }
 
-// Conversation messages have no run ID. Only associate unambiguous exact outputs;
-// repeated answers and missing records must not acquire another run's duration.
-export function matchRunTimings<T extends { role: string; content: string }>(messages: T[], runs: RunSummary[]): Array<T & { runId?: string; startedAt?: number; completedAt?: number }> {
-  const candidates = runs.filter((run) =>
-    run.kind?.toUpperCase() === "CHAT" && !run.parentRunId
-    && run.status?.toUpperCase() === "COMPLETED" && Boolean(run.output));
-  const resultCounts = new Map<string, number>();
-  const messageCounts = new Map<string, number>();
-  for (const run of candidates) resultCounts.set(run.output!, (resultCounts.get(run.output!) || 0) + 1);
-  for (const message of messages) {
-    if (message.role === "assistant" && message.content) {
-      messageCounts.set(message.content, (messageCounts.get(message.content) || 0) + 1);
-    }
-  }
-  const byOutput = new Map(candidates.map((run) => [run.output!, run]));
+// Run IDs are attached to user messages at persistence time and carried to
+// their assistant projection; identical answers must not be used as identity.
+export function matchRunTimings<T extends { role: string; content: string; runId?: string }>(messages: T[], runs: RunSummary[]): Array<T & { runId?: string; startedAt?: number; completedAt?: number }> {
+  const byId = new Map(runs.map((run) => [run.id, run]));
   return messages.map((message) => {
-    if (message.role !== "assistant" || resultCounts.get(message.content) !== 1 || messageCounts.get(message.content) !== 1) return message;
-    const run = byOutput.get(message.content)!;
+    if (message.role !== "assistant" || !message.runId) return message;
+    const run = byId.get(message.runId);
+    if (!run || run.kind?.toUpperCase() !== "CHAT" || run.parentRunId) return message;
     const startedAt = timestamp(run.startedAt);
     const completedAt = timestamp(run.completedAt);
     if (startedAt == null || completedAt == null || completedAt < startedAt) return message;
-    return { ...message, runId: run.id, startedAt, completedAt };
+    return { ...message, startedAt, completedAt };
   });
 }
 

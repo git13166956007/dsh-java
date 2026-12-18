@@ -324,19 +324,23 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 const streamdownPlugins = { cjk, code, math, mermaid };
 
 export const MessageResponse = memo(
-  ({ className, ...props }: MessageResponseProps) => (
+  ({ className, mode = "static", isAnimating = false, parseIncompleteMarkdown = mode === "streaming", ...props }: MessageResponseProps) => (
     <Streamdown
       className={cn(
         "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         className
       )}
       plugins={streamdownPlugins}
+      mode={mode}
+      isAnimating={isAnimating}
+      parseIncompleteMarkdown={parseIncompleteMarkdown}
       {...props}
     />
   ),
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
-    nextProps.isAnimating === prevProps.isAnimating
+    nextProps.isAnimating === prevProps.isAnimating &&
+    nextProps.mode === prevProps.mode
 );
 
 MessageResponse.displayName = "MessageResponse";

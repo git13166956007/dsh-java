@@ -77,6 +77,35 @@ public final class PlanRegistry {
         return savePlan(withStatus(plan, PlanStatus.APPROVED));
     }
 
+    public synchronized Plan editDraft(String id, String title, String goal, List<DraftStepEdit> edits) {
+        PlanData current = require(id);
+        if (current.status() != PlanStatus.DRAFT) throw new IllegalStateException("only draft plans can be edited");
+        List<PlanStepData> existing = steps.get(id);
+        if (edits == null || edits.size() != existing.size()) throw new IllegalArgumentException("all existing steps are required");
+        Map<String, DraftStepEdit> byId = new LinkedHashMap<>();
+        for (DraftStepEdit edit : edits) {
+            if (edit == null || edit.id() == null || byId.put(edit.id(), edit) != null)
+                throw new IllegalArgumentException("step IDs must be unique");
+        }
+        List<PlanStepData> updated = new ArrayList<>();
+        for (PlanStepData step : existing) {
+            DraftStepEdit edit = byId.get(step.id());
+            if (edit == null) throw new IllegalArgumentException("all existing steps are required");
+            updated.add(new PlanStepData(step.id(), step.planId(), step.stepNo(), step.subAgentId(), step.dependsOn(),
+                    required(edit.title(), "step.title"), required(edit.instruction(), "step.instruction"),
+                    step.status(), step.result(), step.attempts(), step.maxAttempts()));
+        }
+        PlanData next = new PlanData(current.id(), current.tenantId(), required(title, "title"), required(goal, "goal"),
+                current.agentId(), current.modelId(), current.approvalRequired(), current.maxConcurrency(),
+                current.status(), current.createdAt(), Instant.now());
+        try { store.updateDraft(next, updated); }
+        catch (Exception exception) { throw new IllegalStateException("failed to update draft plan", exception); }
+        plans.put(id, next); steps.put(id, updated);
+        return view(next);
+    }
+
+    public record DraftStepEdit(String id, String title, String instruction) { }
+
     public synchronized Plan start(String id) {
         PlanData plan = require(id);
         if (plan.status() != PlanStatus.APPROVED) {

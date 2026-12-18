@@ -2,6 +2,7 @@ package io.github.git13166956007.dsh.session.event;
 
 import io.github.git13166956007.dsh.agent.ChatMessage;
 import io.github.git13166956007.dsh.agent.ToolCall;
+import io.github.git13166956007.dsh.attachment.ChatAttachment;
 import java.util.ArrayList;
 import java.util.List;
 import tools.jackson.databind.JsonNode;
@@ -26,6 +27,14 @@ public final class SessionEventCodec {
             if (call.name() == null) item.putNull("name"); else item.put("name", call.name());
             item.set("arguments", call.arguments() == null ? mapper.createObjectNode() : call.arguments().deepCopy());
         }
+        if (!message.attachments().isEmpty()) {
+            ArrayNode attachments = payload.putArray("attachments");
+            for (ChatAttachment file : message.attachments()) {
+                ObjectNode node = attachments.addObject();
+                node.put("fileId", file.fileId()); node.put("name", file.name());
+                node.put("contentType", file.contentType()); node.put("size", file.size());
+            }
+        }
         return payload;
     }
 
@@ -40,8 +49,17 @@ public final class SessionEventCodec {
             case "system" -> ChatMessage.system(content);
             case "assistant" -> ChatMessage.assistant(content, readToolCalls(payload.path("toolCalls")), reasoning);
             case "tool" -> ChatMessage.tool(toolCallId, content);
-            default -> ChatMessage.user(content);
+            default -> ChatMessage.user(content, readAttachments(payload.path("attachments")));
         };
+    }
+
+    private static List<ChatAttachment> readAttachments(JsonNode array) {
+        List<ChatAttachment> files = new ArrayList<>();
+        if (array != null && array.isArray()) for (JsonNode node : array) {
+            files.add(new ChatAttachment(node.path("fileId").asString(null), node.path("name").asString(null),
+                    node.path("contentType").asString(null), node.path("size").asLong(0)));
+        }
+        return List.copyOf(files);
     }
 
     private static List<ToolCall> readToolCalls(JsonNode array) {

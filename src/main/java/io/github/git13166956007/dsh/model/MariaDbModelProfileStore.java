@@ -145,6 +145,7 @@ public final class MariaDbModelProfileStore implements ModelProfileStore {
                              + "updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3), "
                              + "INDEX idx_dsh_model_active (active, enabled)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
             statement.executeUpdate();
+            addColumn(connection, "tenant_id VARCHAR(128) NOT NULL DEFAULT 'default'");
             try (PreparedStatement alter = connection.prepareStatement(
                     "ALTER TABLE dsh_model_profile ADD COLUMN IF NOT EXISTS supports_tools BOOLEAN NOT NULL DEFAULT TRUE")) {
                 alter.executeUpdate();

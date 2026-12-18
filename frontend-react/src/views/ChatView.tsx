@@ -32,6 +32,8 @@ import {
 } from "@/components/ai-elements/chain-of-thought";
 import {
   api,
+  HttpResponseError,
+  StreamInterruptedError,
   type AgentSummary,
   type AttachmentSummary,
   type ConversationTodo,
@@ -42,6 +44,9 @@ import {
   type ToolSummary,
 } from "@/utils/api";
 import { formatElapsed, matchReasoningTimings, matchRunTimings, matchToolTimings, timestamp } from "@/utils/run-timing";
+import { restoreRunErrors } from "@/utils/restore-run-errors";
+import { parseToolEvent, pendingToolIndex } from "@/utils/tool-events";
+import { agentMode, type AgentMode } from "@/utils/agent-mode";
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 
 type ChatStatus = "ready" | "submitted" | "streaming" | "error";
@@ -56,6 +61,8 @@ type ChatMessage = {
   completedAt?: number;
   runId?: string;
   running?: boolean;
+  requestMode?: AgentMode;
+  attachments?: AttachmentSummary[];
 };
 
 type ProcessStep = {
@@ -91,15 +98,6 @@ function stopReasoning(steps: ProcessStep[] | undefined): ProcessStep[] {
   const last = result[result.length - 1];
   if (last?.kind === "reasoning" && last.streaming) result[result.length - 1] = { ...last, streaming: false };
   return result;
-}
-
-function parseToolEvent(payload: string) {
-  const separator = payload.indexOf(" ");
-  if (separator < 0) return { name: payload || "tool", details: "" };
-  return {
-    name: payload.slice(0, separator) || "tool",
-    details: payload.slice(separator + 1),
-  };
 }
 
 function projectRunEvents(events: RunEventRecord[], messageId: string): ChatMessage {
@@ -147,7 +145,7 @@ function projectRunEvents(events: RunEventRecord[], messageId: string): ChatMess
       pendingReasoning += event.payload || "";
       const time = timestamp(event.createdAt);
       reasoningStartedAt ??= time;
-      reasoningCompletedAt = time ?? reasoningCompletedAt;
+      reasoningCompletedAt = timestamp(event.endAt) ?? time ?? reasoningCompletedAt;
     } else if (event.type === "model_delta") {
       settleReasoning();
       pendingText += event.payload || "";
@@ -162,7 +160,7 @@ function projectRunEvents(events: RunEventRecord[], messageId: string): ChatMess
       } catch {
       }
       steps.push({
-        id: `restored-tool-${event.id}`,
+        id: tool.id || `restored-tool-${event.id}`,
         kind: "tool",
         label: tool.name,
         arguments: argumentsValue,
@@ -176,21 +174,17 @@ function projectRunEvents(events: RunEventRecord[], messageId: string): ChatMess
         argumentsValue = JSON.parse(tool.details);
       } catch {
       }
-      const pendingIndex = steps.findLastIndex((step) =>
-        step.kind === "tool" && step.label === tool.name && step.result == null,
-      );
+      const pendingIndex = pendingToolIndex(steps, tool);
       const pendingStep = pendingIndex >= 0 ? steps[pendingIndex] : null;
       if (pendingIndex >= 0) steps.splice(pendingIndex, 1);
       pendingApprovalCall = {
-        id: pendingStep?.id || `approval-${event.id}`,
+        id: pendingStep?.id || tool.id || `approval-${event.id}`,
         name: tool.name,
         arguments: pendingStep?.arguments ?? argumentsValue,
       };
     } else if (event.type === "tool_result") {
       const tool = parseToolEvent(event.payload || "");
-      const matching = [...steps].reverse().find((step) =>
-        step.kind === "tool" && step.label === tool.name && step.result == null,
-      );
+      const matching = steps[pendingToolIndex(steps, tool)];
       if (matching) {
         matching.result = tool.details;
         matching.completedAt = timestamp(event.createdAt);
@@ -449,6 +443,8 @@ export default function ChatView() {
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [modelId, setModelId] = useState("");
   const [agentId, setAgentId] = useState("");
+  const [modeOverride, setModeOverride] = useState<AgentMode | null>(null);
+  const mode = modeOverride ?? agentMode(agents.find((agent) => agent.id === agentId)?.mode);
   const [permissionMode, setPermissionMode] = useState("REQUEST_APPROVAL");
   const [reasoningEfforts, setReasoningEfforts] = useState<Record<string, string>>({});
   const reasoningEffort = reasoningEfforts[modelId || "default"] || "default";
@@ -517,17 +513,43 @@ export default function ChatView() {
     api.skills().then(setSkills).catch(() => {});
   }, []);
 
-  async function recoverActiveRun(conversationId: string, signal: AbortSignal, knownRuns?: RunSummary[]) {
+  async function recoverActiveRun(conversationId: string, signal: AbortSignal, knownRuns?: RunSummary[], requestedRunId?: string) {
     if (localStreamActive.current) return;
     const runs = knownRuns ?? await api.runs(conversationId);
     const latest = runs
       .filter((run) => run.conversationId === conversationId)
-      .filter((run) => !["COMPLETED", "FAILED", "CANCELLED"].includes(run.status))
+      .filter((run) => requestedRunId ? run.id === requestedRunId : !["COMPLETED", "FAILED", "CANCELLED"].includes(run.status))
       .sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")))[0];
-    if (!latest || signal.aborted) return;
+    if (!latest || signal.aborted) return false;
     activeRunId.current = latest.id;
 
     let events = await api.runEvents(latest.id);
+    if (events.length === 0) {
+      const snapshot = await api.runSnapshot(latest.id).catch(() => null);
+      if (snapshot) {
+        const recovered: RunEventRecord[] = [];
+        let syntheticId = Math.max(1, snapshot.version - 1);
+        if (snapshot.reasoning) {
+          recovered.push({
+            id: syntheticId++, runId: latest.id, type: "reasoning_delta",
+            payload: snapshot.reasoning, createdAt: snapshot.updatedAt || latest.startedAt,
+          } as RunEventRecord);
+        }
+        if (snapshot.text) {
+          recovered.push({
+            id: syntheticId++, runId: latest.id, type: "model_delta",
+            payload: snapshot.text, createdAt: snapshot.updatedAt || latest.startedAt,
+          } as RunEventRecord);
+        }
+        if (snapshot.status === "completed") {
+          recovered.push({
+            id: snapshot.version, runId: latest.id, type: "run_completed",
+            payload: snapshot.text, createdAt: snapshot.updatedAt || latest.startedAt,
+          } as RunEventRecord);
+        }
+        events = recovered;
+      }
+    }
     eventCursor.current = events.reduce((max, event) => Math.max(max, event.id), 0);
     const messageId = `run-${latest.id}`;
     let currentStatus = latest.status;
@@ -561,6 +583,17 @@ export default function ChatView() {
     };
     renderRun();
 
+    const terminalEvent = events.findLast((event) => ["run_completed", "run_failed", "run_cancelled"].includes(event.type));
+    if (terminalEvent || ["COMPLETED", "FAILED", "CANCELLED"].includes(latest.status)) {
+      if (terminalEvent?.type === "run_failed" || latest.status === "FAILED") {
+        const message = terminalEvent?.payload || latest.error || "流式请求失败";
+        setMessages((items) => [...items, { id: `run-error-${latest.id}`, role: "assistant", content: message, error: true }]);
+        setStatus("error");
+      } else setStatus("ready");
+      window.dispatchEvent(new Event("dsh:conversation-updated"));
+      return true;
+    }
+
     if (latest.status === "WAITING_APPROVAL") {
       const pending = await api.pendingApproval(latest.id);
       setApproval({
@@ -582,19 +615,78 @@ export default function ChatView() {
       eventCursor.current = envelope.id;
       const type = envelope.event.type;
       events = [...events, envelope.event];
-      if (type === "tool_result" && /^todo_(add|start|done|list)\b/.test(envelope.event.payload || "")) {
+      if (type === "tool_result" && /^todo_(add|start|done|list)$/.test(parseToolEvent(envelope.event.payload || "").name)) {
         void refreshTodos(conversationId);
       }
-      if (type === "tool_approval_required") currentStatus = "WAITING_APPROVAL";
+      if (type === "tool_approval_required") {
+        currentStatus = "WAITING_APPROVAL";
+        void api.pendingApproval(latest.id).then((pending) => {
+          if (signal.aborted) return;
+          setApproval({ runId: latest.id, messageId, toolName: pending.toolName, arguments: pending.arguments });
+          setStatus("ready");
+        }).catch(() => {});
+      }
       if (type === "tool_approval_granted" || type === "tool_approval_denied" || type === "run_resumed") currentStatus = "RUNNING";
       renderRun();
       if (type === "tool_approval_granted" || type === "run_resumed") setStatus("streaming");
       if (type === "run_completed" || type === "run_cancelled") setStatus("ready");
       if (type === "run_failed") {
         setStatus("error");
-        setError(envelope.event.payload || "运行失败");
+        const message = envelope.event.payload || "流式请求失败";
+        setError(message);
+        setMessages((items) => [...items, { id: `run-error-${latest.id}`, role: "assistant", content: message, error: true }]);
       }
-    }, signal).catch(() => {});
+    }, signal, (snapshot) => {
+      if (signal.aborted) return;
+      events = snapshot.events;
+      eventCursor.current = snapshot.version;
+      currentStatus = snapshot.status;
+      renderRun();
+      if (snapshot.status === "FAILED") {
+        const terminal = [...events].reverse().find((event) => event.type === "run_failed");
+        const message = terminal?.payload || latest.error || "流式请求失败";
+        setMessages((items) => [...items, { id: `run-error-${latest.id}`, role: "assistant", content: message, error: true }]);
+        setStatus("error");
+      } else if (snapshot.status === "COMPLETED" || snapshot.status === "CANCELLED") setStatus("ready");
+      else if (snapshot.status === "WAITING_APPROVAL") {
+        void api.pendingApproval(latest.id).then((pending) => {
+          if (!signal.aborted) setApproval({ runId: latest.id, messageId, toolName: pending.toolName, arguments: pending.arguments });
+        }).catch(() => {});
+        setStatus("ready");
+      } else setStatus("streaming");
+    }).catch((error) => {
+      if (signal.aborted) return;
+      if (error instanceof HttpResponseError && error.status === 410) {
+        void recoverActiveRun(conversationId, signal, undefined, latest.id);
+        return;
+      }
+      setStatus("error");
+      setError(error instanceof Error ? error.message : "恢复运行进度失败");
+    });
+    return true;
+  }
+
+  async function recoverInterruptedRun(id: string, runId: string, generation: number) {
+    localStreamActive.current = false;
+    const controller = new AbortController();
+    activeRunSubscription.current?.abort();
+    activeRunSubscription.current = controller;
+    setError("");
+    setStatus("streaming");
+    let missingRunAttempts = 0;
+    let connectionAttempts = 0;
+    while (true) {
+      if (controller.signal.aborted || generation !== conversationGeneration.current) return true;
+      try {
+        const run = await api.run(runId);
+        if (await recoverActiveRun(id, controller.signal, [run], runId)) return true;
+      } catch (error) {
+        if (error instanceof HttpResponseError && error.status === 404 && ++missingRunAttempts >= 20) return false;
+        if (error instanceof HttpResponseError && error.status >= 400 && error.status < 500 && error.status !== 404) return false;
+        // The server may still be creating the run when the initial connection drops.
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, Math.min(500 * ++connectionAttempts, 5000)));
+    }
   }
 
   useEffect(() => {
@@ -623,6 +715,7 @@ export default function ChatView() {
     activeRunSubscription.current = recoveryController;
     setStatus("submitted");
     setConversationId(selectedId);
+    setError("");
 
     api.conversationMessages(selectedId)
       .then(async (items) => {
@@ -646,6 +739,7 @@ export default function ChatView() {
               role: "assistant",
               content: "",
               steps: [],
+              runId: [...replayed].reverse().find((message) => message.role === "user")?.runId,
             };
           }
           return currentAssistant;
@@ -678,6 +772,8 @@ export default function ChatView() {
               id: `${selectedId}-user-${replayed.length}`,
               role: "user",
               content: item.content || "",
+              runId: item.runId || undefined,
+              attachments: item.attachments || [],
             });
             continue;
           }
@@ -728,7 +824,30 @@ export default function ChatView() {
         flushAssistant();
         const runs = await api.runs(selectedId).catch(() => []);
         if (cancelled) return;
-        setMessages(matchRunTimings(replayed, runs));
+        const restored = restoreRunErrors(replayed, runs);
+        const failed = restored.filter((message) => message.error && message.id.startsWith("run-error-"));
+        const recovered = new Map<string, ChatMessage>();
+        await Promise.all(failed.map(async (message) => {
+          const runId = message.id.slice("run-error-".length);
+          const events = await api.runEvents(runId).catch(() => []);
+          if (!events.length) return;
+          const projection = projectRunEvents(events, `run-${runId}`);
+          if (projection.content || projection.steps?.length) recovered.set(message.id, projection);
+        }));
+        if (cancelled) return;
+        const withPartials: ChatMessage[] = [];
+        for (const message of restored) {
+          const partial = recovered.get(message.id);
+          if (partial) {
+            let userIndex = withPartials.length - 1;
+            while (userIndex >= 0 && withPartials[userIndex].role !== "user") userIndex -= 1;
+            // The run projection includes the process messages already shown for this turn.
+            if (userIndex >= 0) withPartials.splice(userIndex + 1);
+            withPartials.push(partial);
+          }
+          withPartials.push(message);
+        }
+        setMessages(matchRunTimings(withPartials, runs));
         lastAssistantMessageId.current = [...replayed].reverse()
           .find((message) => message.role === "assistant")?.id || null;
         replayedConversationId.current = selectedId;
@@ -751,8 +870,14 @@ export default function ChatView() {
   }, [selectedConversationId]);
 
   async function send(text: string) {
-    const value = text.trim();
-    if (!value || status === "submitted" || status === "streaming") return;
+    const selectedAttachments = [...attachments];
+    const value = text.trim() || (selectedAttachments.length ? "请查看这些附件。" : "");
+    if (!value || uploading || status === "submitted" || status === "streaming") return;
+    const selectedModel = models.find((item) => item.id === modelId);
+    if (selectedAttachments.some((file) => file.contentType?.startsWith("image/")) && selectedModel?.supportsVision === false) {
+      setError("当前模型未启用视觉能力，请选择支持图片的模型。");
+      return;
+    }
     let targetConversationId = conversationId;
     if (!targetConversationId) {
       targetConversationId = crypto.randomUUID();
@@ -762,6 +887,9 @@ export default function ChatView() {
     }
     localStreamActive.current = true;
     const streamGeneration = conversationGeneration.current;
+    const requestId = crypto.randomUUID();
+    activeRunId.current = requestId;
+    lastRunId.current = null;
     const streamController = new AbortController();
     activeStream.current = streamController;
     setStatus("submitted");
@@ -770,7 +898,7 @@ export default function ChatView() {
     const assistantMessageId = nextMessageId("assistant");
     setMessages((items) => [
       ...items,
-      { id: nextMessageId("user"), role: "user", content: value },
+      { id: nextMessageId("user"), role: "user", content: value, attachments: selectedAttachments },
       {
         id: assistantMessageId,
         role: "assistant",
@@ -778,6 +906,7 @@ export default function ChatView() {
         steps: [],
         startedAt: Date.now(),
         running: true,
+        requestMode: mode,
       },
     ]);
 
@@ -806,6 +935,7 @@ export default function ChatView() {
         if (!asProcess) return { ...message, content: turn.text };
         return {
           ...message,
+          content: "",
           steps: [
             ...(message.steps || []),
             {
@@ -825,13 +955,21 @@ export default function ChatView() {
         {
           apiKey: apiKey || undefined,
           conversationId: targetConversationId || undefined,
+          requestId,
           modelId: modelId || undefined,
           agentId: agentId || undefined,
+          mode,
+          attachmentIds: selectedAttachments.map((file) => file.fileId),
           permissionMode,
           reasoningEffort: reasoningEffort === "default" ? undefined : reasoningEffort,
         },
         (event, data) => {
           if (conversationGeneration.current !== streamGeneration) return;
+          if (event === "ready") {
+            const sent = new Set(selectedAttachments.map((file) => file.fileId));
+            setAttachments((items) => items.filter((file) => !sent.has(file.fileId)));
+            return;
+          }
           if (event === "reasoning_delta") {
             patchPendingTurnText((turn) => ({ ...turn, reasoningId: null }));
             patch((message) => {
@@ -868,6 +1006,8 @@ export default function ChatView() {
           if (event === "delta") {
             patch((message) => ({ ...message, steps: stopReasoning(message.steps) }));
             patchPendingTurnText((turn) => ({ ...turn, text: turn.text + String(data) }));
+            const streamedText = pendingTurnText.current?.text || "";
+            patch((message) => ({ ...message, content: streamedText }));
             setStatus("streaming");
             return;
           }
@@ -958,7 +1098,7 @@ export default function ChatView() {
             return;
           }
           if (event === "error") {
-            throw new Error(typeof data === "string" ? data : data?.message || "流式请求失败");
+            throw new Error(typeof data === "string" ? data : data?.error || data?.message || "流式请求失败");
           }
         },
         streamController.signal,
@@ -981,6 +1121,8 @@ export default function ChatView() {
       setStatus("ready");
     } catch (requestError) {
       if (conversationGeneration.current !== streamGeneration) return;
+      if (requestError instanceof StreamInterruptedError && targetConversationId
+          && await recoverInterruptedRun(targetConversationId, requestId, streamGeneration)) return;
       const message =
         requestError instanceof Error ? requestError.message : String(requestError);
       setError(message);
@@ -1194,7 +1336,7 @@ export default function ChatView() {
             return;
           }
           if (event === "error") {
-            throw new Error(typeof data === "string" ? data : data?.message || "审批恢复失败");
+            throw new Error(typeof data === "string" ? data : data?.error || data?.message || "审批恢复失败");
           }
         },
         streamController.signal,
@@ -1203,6 +1345,8 @@ export default function ChatView() {
       setStatus("ready");
     } catch (requestError) {
       if (conversationGeneration.current !== streamGeneration) return;
+      if (requestError instanceof StreamInterruptedError && conversationId
+          && await recoverInterruptedRun(conversationId, currentApproval.runId, streamGeneration)) return;
       const message = requestError instanceof Error ? requestError.message : String(requestError);
       setError(message);
       patchMessage((item) => ({
@@ -1217,7 +1361,9 @@ export default function ChatView() {
   }
 
   async function uploadFiles(files: File[]) {
-    if (!files.length) return;
+    if (!files.length || uploading) return;
+    if (attachments.length + files.length > 8) { setError("每条消息最多可添加 8 个附件。"); return; }
+    const generation = conversationGeneration.current;
     setUploading(true);
     setError("");
     try {
@@ -1230,6 +1376,7 @@ export default function ChatView() {
       }
       for (const file of files) {
         const uploaded = await api.uploadAttachment(targetId, file);
+        if (generation !== conversationGeneration.current) return;
         setAttachments((items) => [...items, uploaded]);
       }
       window.dispatchEvent(new Event("dsh:conversation-updated"));
@@ -1243,7 +1390,8 @@ export default function ChatView() {
   async function stopCurrentRun() {
     activeStream.current?.abort();
     activeStream.current = null;
-    const runId = lastRunId.current || activeRunId.current;
+    activeRunSubscription.current?.abort();
+    const runId = activeRunId.current || lastRunId.current;
     if (runId) {
       try {
         await api.cancelRun(runId);
@@ -1279,7 +1427,10 @@ export default function ChatView() {
               </div>
               <Suggestions className="justify-center">
                 {["帮我分析当前项目", "帮我制定执行计划", "帮我检查一段代码"].map((suggestion) => (
-                  <Suggestion key={suggestion} suggestion={suggestion} onClick={setDraft} />
+                  <Suggestion key={suggestion} suggestion={suggestion} onClick={(text) => {
+                    if (suggestion === "帮我制定执行计划") setModeOverride("planning");
+                    setDraft(text);
+                  }} />
                 ))}
               </Suggestions>
             </div>
@@ -1299,11 +1450,29 @@ export default function ChatView() {
                     ) : null}
                     {item.content ? (
                       <MessageContent className={item.error ? "text-destructive" : undefined}>
-                        <MessageResponse>{item.content}</MessageResponse>
+                        <MessageResponse
+                          mode={isLoading ? "streaming" : "static"}
+                          isAnimating={isLoading}
+                        >
+                          {item.content}
+                        </MessageResponse>
                       </MessageContent>
                     ) : null}
+                    {item.role === "user" && item.attachments?.length ? <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
+                      {item.attachments.map((file) => <a key={file.fileId} href={`/api/v1/attachments/${encodeURIComponent(file.fileId)}`}
+                        target="_blank" rel="noreferrer" title={file.name} className="overflow-hidden rounded-lg border bg-background text-sm hover:bg-muted">
+                        {file.contentType?.startsWith("image/") ? <img src={`/api/v1/attachments/${encodeURIComponent(file.fileId)}`} alt={file.name} className="max-h-44 max-w-56 object-contain" /> : <span className="block max-w-56 truncate px-3 py-2">📄 {file.name}</span>}
+                      </a>)}
+                    </div> : null}
                     {item.role === "assistant" && item.content && !item.error && !isLoading
                       ? <CopyMessageAction content={item.content} /> : null}
+                    {item.role === "assistant" && item.requestMode === "planning" && item.content && !item.error
+                      && index === messages.length - 1 && status === "ready" && !approval && mode === "planning" ? (
+                        <div><Button type="button" size="sm" variant="outline" onClick={() => {
+                          setModeOverride("execution");
+                          setDraft((current) => current.trim() ? current : "请按照上面的计划开始执行。");
+                        }}>切换到 Build</Button></div>
+                      ) : null}
                   </div>
                 </Message>
                 {index === lastUserIndex ? todoChecklist : null}
@@ -1331,6 +1500,8 @@ export default function ChatView() {
         agents={agents}
         agentId={agentId}
         onAgentChange={setAgentId}
+        mode={mode}
+        onModeChange={setModeOverride}
         tools={tools}
         skills={skills}
         permissionMode={permissionMode}

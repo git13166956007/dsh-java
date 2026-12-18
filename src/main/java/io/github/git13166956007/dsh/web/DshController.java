@@ -48,6 +48,9 @@ import io.github.git13166956007.dsh.memory.MemoryRecord;
 import io.github.git13166956007.dsh.run.Run;
 import io.github.git13166956007.dsh.run.RunEvent;
 import io.github.git13166956007.dsh.run.RunManager;
+import io.github.git13166956007.dsh.run.ChatTurnManager;
+import io.github.git13166956007.dsh.run.RunSnapshot;
+import io.github.git13166956007.dsh.run.RunSnapshotService;
 import io.github.git13166956007.dsh.skill.SkillInfo;
 import io.github.git13166956007.dsh.skill.SkillRegistry;
 import io.github.git13166956007.dsh.model.ModelProfile;
@@ -93,6 +96,12 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1")
 public final class DshController {
+    private static final java.util.concurrent.ScheduledExecutorService RUN_HEARTBEATS =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
+                Thread thread = new Thread(task, "dsh-run-heartbeat");
+                thread.setDaemon(true);
+                return thread;
+            });
     private final DshRuntime runtime;
     private final AgentLoop agentLoop;
     private final ContextManager contextManager;
@@ -120,6 +129,9 @@ public final class DshController {
     private final int memoryAutoExtractMaxRecords;
     private final TeamManager teamManager;
     private final RunMetrics runMetrics;
+    private final ChatTurnManager chatTurnManager;
+    private final RunSnapshotService runSnapshotService;
+    private final io.github.git13166956007.dsh.attachment.AttachmentService attachmentService;
 
     public DshController(DshRuntime runtime, AgentLoop agentLoop, ContextManager contextManager,
                          ToolRegistry toolRegistry, McpServerRegistry mcpServerRegistry,
@@ -129,8 +141,11 @@ public final class DshController {
                          PlanRegistry planRegistry, PlanExecutor planExecutor,
                          SubAgentProfileRegistry subAgentProfileRegistry, SubAgentRunner subAgentRunner,
                          SubAgentSessionManager subAgentSessionManager, AdaptivePlanService adaptivePlanService,
-                         MemoryManager memoryManager, RunManager runManager, RunMetrics runMetrics, TeamManager teamManager, ChatModel chatModel,
+                         MemoryManager memoryManager, RunManager runManager, RunMetrics runMetrics,
+                         TeamManager teamManager, ChatTurnManager chatTurnManager,
+                         RunSnapshotService runSnapshotService, ChatModel chatModel,
                          ObjectMapper objectMapper, AuditLogger auditLogger,
+                         io.github.git13166956007.dsh.attachment.AttachmentService attachmentService,
                          org.springframework.core.env.Environment environment) {
         this.runtime = runtime;
         this.agentLoop = agentLoop;
@@ -159,6 +174,9 @@ public final class DshController {
         this.memoryAutoExtractMaxRecords = Integer.parseInt(environment.getProperty("dsh.memory.auto-extract.max-records", "3"));
         this.runMetrics = runMetrics;
         this.teamManager = teamManager;
+        this.chatTurnManager = chatTurnManager;
+        this.runSnapshotService = runSnapshotService;
+        this.attachmentService = attachmentService;
     }
 
     @GetMapping("/health")
@@ -905,17 +923,23 @@ public final class DshController {
     @GetMapping("/conversations/{id}/messages")
     public java.util.List<ConversationMessageResponse> replayConversation(@PathVariable String id) throws Exception {
         try {
-            return contextManager.replay(id).stream().map(DshController::conversationMessage).toList();
+            java.util.Map<String, String> runsByMessage = new java.util.HashMap<>();
+            for (var turn : chatTurnManager.list(id)) {
+                if (turn.rootRunId() != null) runsByMessage.put(
+                        SessionEventIds.deterministic("chat-user", id + ":" + turn.requestId()), turn.rootRunId());
+            }
+            return contextManager.replayWithIds(id).stream()
+                    .map(item -> conversationMessage(item.message(), runsByMessage.get(item.eventId()))).toList();
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage(), exception);
         }
     }
 
-    private static ConversationMessageResponse conversationMessage(ChatMessage message) {
+    private static ConversationMessageResponse conversationMessage(ChatMessage message, String runId) {
         return new ConversationMessageResponse(message.role().value(), message.content(), message.reasoningContent(),
                 message.toolCallId(), message.toolCalls().stream()
                         .map(call -> new ToolCallResponse(call.id(), call.name(), call.arguments()))
-                        .toList());
+                        .toList(), runId, message.attachments());
     }
 
     @GetMapping("/conversations/{id}/search")
@@ -1035,39 +1059,72 @@ public final class DshController {
         return runManager.events(id);
     }
 
+    @GetMapping("/runs/{id}/snapshot")
+    public RunSnapshot runSnapshot(@PathVariable String id) {
+        try {
+            return runSnapshotService.snapshot(id);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage(), exception);
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "failed to load run snapshot", exception);
+        }
+    }
+
     @GetMapping(value = "/runs/{id}/events/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter runEventsStream(@PathVariable String id,
                                       @RequestParam(required = false) Long after,
                                       @RequestHeader(value = "Last-Event-ID", required = false) Long lastEventId)
             throws Exception {
-        Run run = runManager.find(id);
-        if (run == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown run: " + id);
-
+        if (runManager.find(id) == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "unknown run: " + id);
         SseEmitter emitter = new SseEmitter(0L);
-        long cursor = after != null ? after : lastEventId != null ? lastEventId : Long.MIN_VALUE;
-        java.util.concurrent.atomic.AtomicLong sentCursor =
-                new java.util.concurrent.atomic.AtomicLong(cursor);
-        AutoCloseable subscription = runManager.subscribe(id, event -> {
-            if (event.id() <= sentCursor.get()) return;
-            sentCursor.accumulateAndGet(event.id(), Math::max);
-            send(emitter, "run_event", Map.of("id", event.id(), "event", event));
-        });
-        Runnable cleanup = () -> {
-            try {
-                subscription.close();
-            } catch (Exception ignored) {
+        java.util.concurrent.atomic.AtomicLong sentVersion = new java.util.concurrent.atomic.AtomicLong();
+        Object deliveryLock = new Object();
+        synchronized (deliveryLock) {
+            var snapshot = runManager.subscribeSnapshot(id, ignored -> {
+                synchronized (deliveryLock) {
+                    try {
+                        for (RunEvent frame : runManager.liveAfter(id, sentVersion.get())) {
+                            sentVersion.set(frame.id());
+                            send(emitter, "run_event", Map.of("id", frame.id(), "event", frame));
+                            if (isTerminalRunEvent(frame.type())) {
+                                send(emitter, "done", Map.of("runId", id));
+                                emitter.complete();
+                                break;
+                            }
+                        }
+                    } catch (RunManager.RunCursorExpiredException exception) {
+                        send(emitter, "reset", Map.of("runId", id));
+                        emitter.complete();
+                    } catch (Exception exception) {
+                        emitter.completeWithError(exception);
+                    }
+                }
+            });
+            var heartbeat = RUN_HEARTBEATS.scheduleWithFixedDelay(() -> {
+                synchronized (deliveryLock) { send(emitter, "heartbeat", Map.of()); }
+            }, 10, 10, java.util.concurrent.TimeUnit.SECONDS);
+            Runnable cleanup = () -> {
+                heartbeat.cancel(false);
+                try { snapshot.subscription().close(); }
+                catch (Exception ignored) { }
+            };
+            emitter.onCompletion(cleanup);
+            emitter.onTimeout(cleanup);
+            emitter.onError(ignored -> cleanup.run());
+            sentVersion.set(snapshot.version());
+            send(emitter, "run_snapshot", Map.of("events", snapshot.events(), "version", snapshot.version(),
+                    "status", snapshot.status().name()));
+            if (snapshot.status().terminal()) {
+                send(emitter, "done", Map.of("runId", id));
+                emitter.complete();
             }
-        };
-        emitter.onCompletion(cleanup);
-        emitter.onTimeout(cleanup);
-        emitter.onError(ignored -> cleanup.run());
-        for (RunEvent event : runManager.eventsAfter(id, cursor)) {
-            if (event.id() <= sentCursor.get()) continue;
-            sentCursor.accumulateAndGet(event.id(), Math::max);
-            send(emitter, "run_event", Map.of("id", event.id(), "event", event));
         }
-        if (run.status().terminal()) emitter.complete();
         return emitter;
+    }
+
+    private static boolean isTerminalRunEvent(String type) {
+        return "run_completed".equals(type) || "run_failed".equals(type) || "run_cancelled".equals(type);
     }
 
     @GetMapping("/runs/{id}/tree")
@@ -1260,6 +1317,21 @@ public final class DshController {
         return plan;
     }
 
+    @PatchMapping("/plans/{id}")
+    public Plan editPlan(@PathVariable String id, @RequestBody PlanDraftEdit request) {
+        if (request == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "plan is required");
+        try {
+            var edits = request.steps() == null ? null : request.steps().stream()
+                    .map(step -> new io.github.git13166956007.dsh.plan.PlanRegistry.DraftStepEdit(
+                            step.id(), step.title(), step.instruction())).toList();
+            return planRegistry.editDraft(id, request.title(), request.goal(), edits);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+        } catch (IllegalStateException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
+        }
+    }
+
     @PostMapping("/plans")
     public Plan createPlan(@RequestBody PlanRequest request) {
         if (request == null || request.steps() == null) {
@@ -1380,16 +1452,25 @@ public final class DshController {
         AgentMode mode = requestedMode(request.mode());
         ApprovalMode approvalMode = requestedApprovalMode(request.permissionMode());
         String reasoningEffort = requestedReasoningEffort(request.reasoningEffort());
+        ChatTurnManager.ClaimResult turn = null;
         try {
             String conversationId = contextManager.open(request.conversationId(), request.message());
+            var files = attachmentService.resolve(conversationId, request.attachmentIds());
+            turn = claimTurn(conversationId, request);
+            if (turn != null && turn.duplicate()) return duplicateChatResponse(turn);
             compactConversationIfNeeded(conversationId, request);
             java.util.List<ChatMessage> history = contextManager.history(conversationId,
                     modelContextWindow(request.modelId(), request.agentId()),
                     modelTokenizer(request.modelId(), request.agentId()));
-            appendUserMessage(conversationId, request);
+            appendUserMessage(conversationId, request, files);
             AgentRunResult result = agentLoop.runDetailed(request.message(), request.apiKey(), history, request.modelId(),
                     request.agentId(), mode, "conversation", conversationId,
-                    io.github.git13166956007.dsh.agent.AgentRunContext.chat(conversationId, request.agentId()), approvalMode, reasoningEffort);
+                    chatRunContext(conversationId, request, turn == null ? null : turn.turn().rootRunId()).withAttachments(files),
+                    approvalMode, reasoningEffort);
+            if (turn != null) {
+                chatTurnManager.updateRootRun(turn.turn().id(), result.runId(),
+                        result.pendingApproval() == null ? "COMPLETED" : "WAITING_APPROVAL");
+            }
             appendConversationMessages(conversationId, result);
             if (result.pendingApproval() == null) {
                 extractMemories(conversationId, request, result.answer());
@@ -1397,6 +1478,15 @@ public final class DshController {
             return new ChatResponse(conversationId, result.answer(), result.trace(), result.turns(), result.runId(),
                     result.pendingApproval());
         } catch (Exception exception) {
+            if (turn != null && !turn.duplicate()) {
+                try { chatTurnManager.updateRootRun(turn.turn().id(), turn.turn().rootRunId(), "FAILED"); }
+                catch (Exception updateFailure) { exception.addSuppressed(updateFailure); }
+            }
+            if (exception instanceof ResponseStatusException statusException) throw statusException;
+            if (exception instanceof IllegalArgumentException) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+            if (exception instanceof ChatTurnManager.RequestConflictException) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
+            }
             if (exception instanceof ModelQuotaException quotaException) {
                 throw new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED,
                         quotaException.getMessage(), quotaException);
@@ -1413,32 +1503,53 @@ public final class DshController {
 
         String conversationId;
         java.util.List<ChatMessage> history;
+        java.util.List<io.github.git13166956007.dsh.attachment.ChatAttachment> files;
+        ChatTurnManager.ClaimResult turn = null;
         AgentMode mode = requestedMode(request.mode());
         ApprovalMode approvalMode = requestedApprovalMode(request.permissionMode());
         String reasoningEffort = requestedReasoningEffort(request.reasoningEffort());
         try {
             conversationId = contextManager.open(request.conversationId(), request.message());
+            files = attachmentService.resolve(conversationId, request.attachmentIds());
+            turn = claimTurn(conversationId, request);
+            if (turn != null && turn.duplicate()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "chat request was already accepted: " + request.requestId());
+            }
             compactConversationIfNeeded(conversationId, request);
             history = contextManager.history(conversationId,
                     modelContextWindow(request.modelId(), request.agentId()),
                     modelTokenizer(request.modelId(), request.agentId()));
-            appendUserMessage(conversationId, request);
+            appendUserMessage(conversationId, request, files);
         } catch (Exception exception) {
+            if (turn != null && !turn.duplicate()) {
+                try { chatTurnManager.updateRootRun(turn.turn().id(), turn.turn().rootRunId(), "FAILED"); }
+                catch (Exception updateFailure) { exception.addSuppressed(updateFailure); }
+            }
+            if (exception instanceof ResponseStatusException statusException) throw statusException;
+            if (exception instanceof IllegalArgumentException) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+            if (exception instanceof ChatTurnManager.RequestConflictException) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, exception.getMessage(), exception);
+            }
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, exception.getMessage(), exception);
         }
 
         SseEmitter emitter = new SseEmitter(180_000L);
         emitter.onTimeout(emitter::complete);
         String tenant = io.github.git13166956007.dsh.security.TenantContext.get();
+        var principal = io.github.git13166956007.dsh.security.SecurityContext.get();
         String finalConversationId = conversationId;
+        String turnId = turn == null ? null : turn.turn().id();
+        String claimedRunId = turn == null ? null : turn.turn().rootRunId();
         java.util.List<ChatMessage> finalHistory = history;
         send(emitter, "ready", Map.of("status", "connected", "conversationId", finalConversationId));
         java.util.concurrent.CompletableFuture.runAsync(() -> {
-            io.github.git13166956007.dsh.security.TenantContext.set(tenant);
+            if (principal != null) io.github.git13166956007.dsh.security.SecurityContext.set(principal);
+            else io.github.git13166956007.dsh.security.TenantContext.set(tenant);
             try {
                 AgentRunResult result = agentLoop.runStreaming(request.message(), request.apiKey(), finalHistory,
                         request.modelId(), request.agentId(), mode, "conversation", finalConversationId,
-                        io.github.git13166956007.dsh.agent.AgentRunContext.chat(finalConversationId, request.agentId()),
+                        chatRunContext(finalConversationId, request, claimedRunId).withAttachments(files),
                         approvalMode, reasoningEffort,
                         new AgentStreamListener() {
                     @Override
@@ -1465,6 +1576,10 @@ public final class DshController {
                         send(emitter, "tool_result", result);
                     }
                 });
+                if (turnId != null) {
+                    chatTurnManager.updateRootRun(turnId, result.runId(),
+                            result.pendingApproval() == null ? "COMPLETED" : "WAITING_APPROVAL");
+                }
                 appendConversationMessages(finalConversationId, result);
                 if (result.pendingApproval() != null) {
                     send(emitter, "approval_required", result.pendingApproval());
@@ -1475,8 +1590,20 @@ public final class DshController {
                         result.runId(), result.pendingApproval()));
                 emitter.complete();
             } catch (Exception exception) {
-                send(emitter, "error", new ErrorResponse(exception.getMessage()));
+                if (turnId != null) {
+                    try {
+                        chatTurnManager.updateRootRun(turnId, claimedRunId, "FAILED");
+                    } catch (Exception updateFailure) {
+                        exception.addSuppressed(updateFailure);
+                    }
+                }
+                org.slf4j.LoggerFactory.getLogger(DshController.class)
+                        .error("Chat stream failed for run {}", claimedRunId, exception);
+                send(emitter, "error", new ErrorResponse(
+                        io.github.git13166956007.dsh.agent.FailureMessage.describe(exception)));
                 emitter.complete();
+            } finally {
+                io.github.git13166956007.dsh.security.SecurityContext.clear();
             }
         });
         return ResponseEntity.ok()
@@ -1511,35 +1638,79 @@ public final class DshController {
         if (conversationId == null || result == null) return;
         for (int index = 0; index < result.conversationMessages().size(); index++) {
             ChatMessage message = result.conversationMessages().get(index);
-            if (result.runId() == null || result.runId().isBlank()) {
-                contextManager.append(conversationId, message);
-            } else {
-                contextManager.append(conversationId,
-                        SessionEventIds.deterministic("run-message", result.runId() + ":" + index + ":" + messageKey(message)),
-                        message);
-            }
+            contextManager.appendRunMessage(conversationId, result.runId(), index, message);
         }
     }
 
-    private void appendUserMessage(String conversationId, ChatRequest request) throws Exception {
+    private void appendUserMessage(String conversationId, ChatRequest request,
+            java.util.List<io.github.git13166956007.dsh.attachment.ChatAttachment> files) throws Exception {
         String requestId = request.requestId();
         if (requestId == null || requestId.isBlank()) {
-            contextManager.append(conversationId, ChatMessage.user(request.message()));
+            contextManager.append(conversationId, ChatMessage.user(request.message(), files));
             return;
         }
         contextManager.append(conversationId,
                 SessionEventIds.deterministic("chat-user", conversationId + ":" + requestId.trim()),
-                ChatMessage.user(request.message()));
+                ChatMessage.user(request.message(), files));
     }
 
-    private static String messageKey(ChatMessage message) {
-        StringBuilder key = new StringBuilder(message.role().value()).append('|')
-                .append(message.content()).append('|').append(message.reasoningContent()).append('|')
-                .append(message.toolCallId());
-        for (ToolCall call : message.toolCalls()) {
-            key.append('|').append(call.id()).append('|').append(call.name()).append('|').append(call.arguments());
+    private ChatTurnManager.ClaimResult claimTurn(String conversationId, ChatRequest request) {
+        String requestId = request.requestId();
+        if (requestId == null || requestId.isBlank()) return null;
+        String runId = java.util.UUID.randomUUID().toString();
+        try {
+            runId = java.util.UUID.fromString(requestId.trim()).toString();
+        } catch (IllegalArgumentException ignored) {
+            // Non-UUID request IDs have an independently generated root run ID.
         }
-        return key.toString();
+        return chatTurnManager.claim(conversationId, requestId.trim(),
+                chatRequestHash(request), runId);
+    }
+
+    private ChatResponse duplicateChatResponse(ChatTurnManager.ClaimResult claim) throws Exception {
+        String runId = claim.turn().rootRunId();
+        Run run = runId == null ? null : runManager.find(runId);
+        if (run == null || !run.status().terminal()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "chat request is already running: " + claim.turn().rootRunId());
+        }
+        if (run.status() != io.github.git13166956007.dsh.run.RunStatus.COMPLETED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "chat request already ended: " + run.status().value());
+        }
+        return new ChatResponse(run.conversationId(), run.output(), java.util.List.of(), 0,
+                run.id(), null);
+    }
+
+    private static String chatRequestHash(ChatRequest request) {
+        try {
+            String canonical = String.join("\u001f",
+                    structuredRequestPart(request.message()),
+                    structuredRequestPart(request.modelId()),
+                    structuredRequestPart(request.agentId()),
+                    structuredRequestPart(request.mode()),
+                    structuredRequestPart(request.permissionMode()),
+                    structuredRequestPart(request.reasoningEffort()),
+                    structuredRequestPart(String.join(",", request.attachmentIds())));
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte value : digest) hex.append(String.format("%02x", value));
+            return hex.toString();
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to hash chat request", exception);
+        }
+    }
+
+    private static String structuredRequestPart(String value) {
+        if (value == null) return "-1:";
+        return value.length() + ":" + value;
+    }
+
+    private static io.github.git13166956007.dsh.agent.AgentRunContext chatRunContext(
+            String conversationId, ChatRequest request, String runId) {
+        var context = io.github.git13166956007.dsh.agent.AgentRunContext.chat(conversationId, request.agentId());
+        return runId == null ? context : context.withRequestedRunId(runId);
     }
 
     private static AgentMode requestedMode(String value) {
@@ -1629,7 +1800,16 @@ public final class DshController {
     }
 
     public record ChatRequest(String message, String apiKey, String conversationId, String modelId,
-                              String agentId, String mode, String requestId, String permissionMode, String reasoningEffort) {
+                              String agentId, String mode, String requestId, String permissionMode, String reasoningEffort,
+                              java.util.List<String> attachmentIds) {
+        public ChatRequest {
+            attachmentIds = attachmentIds == null ? java.util.List.of() : java.util.List.copyOf(attachmentIds);
+            if ((message == null || message.isBlank()) && !attachmentIds.isEmpty()) message = "请查看这些附件。";
+        }
+        public ChatRequest(String message, String apiKey, String conversationId, String modelId,
+                           String agentId, String mode, String requestId, String permissionMode, String reasoningEffort) {
+            this(message, apiKey, conversationId, modelId, agentId, mode, requestId, permissionMode, reasoningEffort, null);
+        }
         public ChatRequest(String message, String apiKey, String conversationId, String modelId,
                            String agentId, String mode, String requestId, String permissionMode) {
             this(message, apiKey, conversationId, modelId, agentId, mode, requestId, permissionMode, null);
@@ -1715,6 +1895,9 @@ public final class DshController {
                                Boolean approvalRequired, Integer maxConcurrency, java.util.List<PlanStepRequest> steps) {
     }
 
+    public record PlanDraftEdit(String title, String goal, java.util.List<PlanDraftStepEdit> steps) { }
+    public record PlanDraftStepEdit(String id, String title, String instruction) { }
+
     public record PlanStepRequest(String title, String instruction, Integer maxAttempts, String subAgentId,
                                   java.util.List<Integer> dependsOn) {
     }
@@ -1751,7 +1934,8 @@ public final class DshController {
     }
 
     public record ConversationMessageResponse(String role, String content, String reasoningContent,
-                                              String toolCallId, java.util.List<ToolCallResponse> toolCalls) {
+                                              String toolCallId, java.util.List<ToolCallResponse> toolCalls,
+                                              String runId, java.util.List<io.github.git13166956007.dsh.attachment.ChatAttachment> attachments) {
     }
 
     public record ToolCallResponse(String id, String name, tools.jackson.databind.JsonNode arguments) {

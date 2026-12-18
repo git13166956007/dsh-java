@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
+import io.github.git13166956007.dsh.attachment.ChatAttachment;
 
 public final class ChatMessage {
     public enum Role {
@@ -26,14 +27,23 @@ public final class ChatMessage {
     private final String reasoningContent;
     private final String toolCallId;
     private final List<ToolCall> toolCalls;
+    private final List<ChatAttachment> attachments;
+    private final List<String> imageDataUrls;
 
     private ChatMessage(Role role, String content, String reasoningContent, String toolCallId,
                         List<ToolCall> toolCalls) {
+        this(role, content, reasoningContent, toolCallId, toolCalls, List.of(), List.of());
+    }
+
+    private ChatMessage(Role role, String content, String reasoningContent, String toolCallId,
+                        List<ToolCall> toolCalls, List<ChatAttachment> attachments, List<String> imageDataUrls) {
         this.role = role;
         this.content = content;
         this.reasoningContent = reasoningContent;
         this.toolCallId = toolCallId;
         this.toolCalls = Collections.unmodifiableList(new ArrayList<ToolCall>(toolCalls));
+        this.attachments = List.copyOf(attachments);
+        this.imageDataUrls = List.copyOf(imageDataUrls);
     }
 
     public static ChatMessage system(String content) {
@@ -43,6 +53,19 @@ public final class ChatMessage {
     public static ChatMessage user(String content) {
         return new ChatMessage(Role.USER, content, null, null, Collections.<ToolCall>emptyList());
     }
+
+    public static ChatMessage user(String content, List<ChatAttachment> attachments) {
+        return new ChatMessage(Role.USER, content, null, null, List.of(),
+                attachments == null ? List.of() : attachments, List.of());
+    }
+
+    /** Materialized content is used only for the provider request, never for persistence. */
+    public ChatMessage withModelContent(String resolvedText, List<String> images) {
+        return new ChatMessage(role, resolvedText, reasoningContent, toolCallId, toolCalls, attachments, images);
+    }
+
+    public List<ChatAttachment> attachments() { return attachments; }
+    public List<String> imageDataUrls() { return imageDataUrls; }
 
     public static ChatMessage assistant(String content, List<ToolCall> toolCalls) {
         return assistant(content, toolCalls, null);

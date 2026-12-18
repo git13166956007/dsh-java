@@ -10,6 +10,26 @@ import io.github.git13166956007.dsh.security.TenantContext;
 
 class PlanRegistryTest {
     @Test
+    void editsDraftAtomicallyAndKeepsStepIdentityAndDependencies() {
+        InMemoryPlanStore store = new InMemoryPlanStore();
+        PlanRegistry registry = new PlanRegistry(store);
+        Plan plan = registry.create("Old", "Goal", null, null, true, 2,
+                List.of(new PlanRegistry.PlanStepInput("First", "First instruction", 1, null, List.of()),
+                        new PlanRegistry.PlanStepInput("Second", "Second instruction", 1, null, List.of(1))));
+        var changes = List.of(new PlanRegistry.DraftStepEdit(plan.steps().get(0).id(), "New first", "New instruction"),
+                new PlanRegistry.DraftStepEdit(plan.steps().get(1).id(), "Second", "Second instruction"));
+        Plan edited = registry.editDraft(plan.id(), "New title", "New goal", changes);
+        Plan reloaded = new PlanRegistry(store).find(plan.id());
+        assertEquals("New title", reloaded.title());
+        assertEquals("New instruction", reloaded.steps().get(0).instruction());
+        assertEquals(plan.steps().get(1).id(), edited.steps().get(1).id());
+        assertEquals(List.of(1), edited.steps().get(1).dependsOn());
+        assertThrows(IllegalArgumentException.class, () -> registry.editDraft(plan.id(), "Bad", "Goal", List.of(changes.get(0))));
+        assertEquals("New title", registry.find(plan.id()).title());
+        registry.approve(plan.id());
+        assertThrows(IllegalStateException.class, () -> registry.editDraft(plan.id(), "Bad", "Goal", changes));
+    }
+    @Test
     void approvalAndStepTransitionsArePersisted() {
         InMemoryPlanStore store = new InMemoryPlanStore();
         PlanRegistry registry = new PlanRegistry(store);

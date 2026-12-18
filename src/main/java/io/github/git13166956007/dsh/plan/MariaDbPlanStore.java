@@ -103,6 +103,34 @@ public final class MariaDbPlanStore implements PlanStore {
     }
 
     @Override
+    public void updateDraft(PlanData plan, List<PlanStepData> steps) throws SQLException {
+        try (Connection connection = connection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement update = connection.prepareStatement(
+                        "UPDATE dsh_plan SET title=?,goal=?,updated_at=? WHERE id=? AND tenant_id=? AND status='draft'")) {
+                    update.setString(1, plan.title()); update.setString(2, plan.goal());
+                    update.setTimestamp(3, Timestamp.from(plan.updatedAt())); update.setString(4, plan.id());
+                    update.setString(5, TenantContext.get());
+                    if (update.executeUpdate() != 1) throw new SQLException("plan is no longer a draft");
+                }
+                try (PreparedStatement update = connection.prepareStatement(
+                        "UPDATE dsh_plan_step SET title=?,instruction=? WHERE id=? AND plan_id=?")) {
+                    for (PlanStepData step : steps) {
+                        update.setString(1, step.title()); update.setString(2, step.instruction());
+                        update.setString(3, step.id()); update.setString(4, plan.id());
+                        if (update.executeUpdate() != 1) throw new SQLException("plan step no longer exists");
+                    }
+                }
+                connection.commit();
+            } catch (SQLException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+    }
+
+    @Override
     public void deletePlan(String id) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement("DELETE FROM dsh_plan WHERE id = ? AND tenant_id=?")) {

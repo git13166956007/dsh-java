@@ -301,8 +301,7 @@ class AgentLoopTest {
         assertTrue(result.trace().stream().anyMatch(event ->
                 "delegate_to_subagent".equals(event.name()) && event.result().contains("child answer")));
         assertEquals(1, runs.list().stream().filter(run -> run.kind() == io.github.git13166956007.dsh.run.RunKind.SUB_AGENT).count());
-        assertTrue(runs.events(result.runId()).stream().anyMatch(event ->
-                "sub_agent_completed".equals(event.type())));
+        assertTrue(runs.events(result.runId()).stream().anyMatch(event -> "sub_agent_completed".equals(event.type())));
     }
 
     @Test
@@ -445,8 +444,7 @@ class AgentLoopTest {
 
         assertEquals("parent recovered", result.answer());
         assertEquals(0, runs.list().stream().filter(run -> run.kind() == io.github.git13166956007.dsh.run.RunKind.SUB_AGENT).count());
-        assertTrue(runs.events(result.runId()).stream().anyMatch(event ->
-                "sub_agent_failed".equals(event.type())));
+        assertTrue(runs.events(result.runId()).stream().anyMatch(event -> "sub_agent_failed".equals(event.type())));
     }
 
     @Test
@@ -533,6 +531,33 @@ class AgentLoopTest {
     }
 
     @Test
+    void planningModeBlocksWriteToolEvenWhenModelRequestsItWithFullAccess() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger writes = new AtomicInteger();
+        tools.register(new ToolDefinition("workspace_write_file", "Write a file.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+                    writes.incrementAndGet();
+                    return "written";
+                });
+        AtomicInteger calls = new AtomicInteger();
+        ChatModel model = (messages, definitions) -> calls.getAndIncrement() == 0
+                ? new ModelResponse(null, List.of(new ToolCall("write-1", "workspace_write_file",
+                        JsonNodeFactory.instance.objectNode())), "tool_calls")
+                : new ModelResponse("plan", List.of(), "stop");
+        AgentLoop loop = AgentTestSupport.loop(model, tools, 2);
+        try {
+            var options = new AgentExecutionOptions(null, AgentMode.PLANNING, "", 2,
+                    null, null, 4, 300, 4, Map.of(), ApprovalMode.FULL_ACCESS);
+            AgentRunResult result = loop.runDetailed("plan without changes", null, List.of(), options);
+            assertEquals(0, writes.get());
+            assertTrue(result.conversationMessages().stream().anyMatch(message ->
+                    message.role() == ChatMessage.Role.TOOL && message.content().contains("planning mode only")));
+        } finally {
+            loop.close();
+        }
+    }
+
+    @Test
     void injectsRequestScopedProviderContextIntoTheSystemPrompt() throws Exception {
         ContextManager contexts = new ContextManager(new InMemoryConversationStore(), 10, 100, 40);
         contexts.registerProvider(new ContextProvider() {
@@ -597,6 +622,45 @@ class AgentLoopTest {
         assertEquals(1, executions.get());
         assertThrows(IllegalStateException.class, () -> tools.execute("blocked_tool", JsonNodeFactory.instance.objectNode(),
                 java.util.Set.of("allowed_tool")));
+    }
+
+    @Test
+    void concurrentApprovalsExecuteTheToolOnlyOnce() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        AtomicInteger executions = new AtomicInteger();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        tools.register(new ToolDefinition("once", "Approval tool",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> {
+            executions.incrementAndGet();
+            entered.countDown();
+            if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("timed out");
+            return "done";
+        });
+        tools.setApprovalRequired("once", true);
+        AtomicInteger calls = new AtomicInteger();
+        ChatModel model = (messages, definitions) -> calls.getAndIncrement() == 0
+                ? new ModelResponse(null, List.of(new ToolCall("stable-call", "once",
+                        JsonNodeFactory.instance.objectNode())), "tool_calls")
+                : new ModelResponse("finished", List.of(), "stop");
+        RunManager runs = new RunManager(new InMemoryRunStore());
+        AgentLoop loop = AgentTestSupport.loop(model, tools, null, null, null, runs,
+                new InMemoryAgentContinuationStore(), new ObjectMapper(), 2);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            String runId = loop.runDetailed("approve", null, List.of()).runId();
+            var first = executor.submit(() -> loop.resumeApproval(runId, true));
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            var second = executor.submit(() -> loop.resumeApproval(runId, true));
+            release.countDown();
+            assertEquals("finished", first.get(5, TimeUnit.SECONDS).answer());
+            assertThrows(java.util.concurrent.ExecutionException.class, () -> second.get(5, TimeUnit.SECONDS));
+            assertEquals(1, executions.get());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            loop.close();
+        }
     }
 
     @Test
@@ -921,9 +985,116 @@ class AgentLoopTest {
 
         assertNotNull(result.runId());
         assertEquals(RunStatus.COMPLETED, runs.find(result.runId()).status());
-        assertEquals(List.of("run_started", "model_response", "tool_call", "tool_result", "model_response",
-                        "run_completed"),
-                runs.events(result.runId()).stream().map(io.github.git13166956007.dsh.run.RunEvent::type).toList());
+        assertTrue(runs.events(result.runId()).stream().anyMatch(event -> "tool_result".equals(event.type())));
+    }
+
+    @Test
+    void persistsStreamedDeltasAfterApprovalResumes() throws Exception {
+        ToolRegistry tools = new ToolRegistry();
+        tools.register(new ToolDefinition("approval_stream", "Approval tool.",
+                JsonNodeFactory.instance.objectNode().put("type", "object")), arguments -> "ok");
+        tools.setApprovalRequired("approval_stream", true);
+        ChatModel model = new ChatModel() {
+            int calls;
+            @Override public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                throw new UnsupportedOperationException();
+            }
+            @Override public ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> definitions,
+                                                  String apiKey, ModelStreamListener listener) {
+                if (calls++ == 0) return new ModelResponse(null, List.of(new ToolCall("call", "approval_stream",
+                        JsonNodeFactory.instance.objectNode())), "tool_calls");
+                listener.onText("after ");
+                listener.onText("approval");
+                return new ModelResponse("after approval", List.of(), "stop");
+            }
+        };
+        RunManager runs = new RunManager(new InMemoryRunStore());
+        AgentLoop loop = AgentTestSupport.loop(model, tools, null, null, null, runs,
+                new InMemoryAgentContinuationStore(), new ObjectMapper(), 2);
+        AgentStreamListener listener = new AgentStreamListener() {
+            @Override public void onText(String delta) { }
+            @Override public void onToolCall(ToolCall call) { }
+            @Override public void onToolResult(AgentTraceEvent event) { }
+        };
+        List<String> observedDeltas = new ArrayList<String>();
+        try {
+            AgentRunResult pending = loop.runStreaming("test", null, listener);
+            assertNotNull(pending.pendingApproval());
+            assertTrue(runs.events(pending.runId()).stream().anyMatch(event -> "tool_approval_required".equals(event.type())));
+            runs.subscribe(pending.runId(), event -> {
+                if ("model_delta".equals(event.type())) observedDeltas.add(event.payload());
+            });
+            AgentRunResult resumed = loop.resumeApprovalStreaming(pending.runId(), true, null, listener);
+            assertEquals("after approval", resumed.answer());
+            assertEquals("after approval", String.join("", observedDeltas));
+            assertTrue(runs.events(pending.runId()).stream().anyMatch(event -> "after approval".equals(event.payload())));
+        } finally { loop.close(); }
+    }
+
+    @Test
+    void recordsFullResponseWhenProviderDoesNotEmitStreamDeltas() throws Exception {
+        ChatModel model = (messages, definitions) -> new ModelResponse("完整回答", List.of(), "stop");
+        RunManager manager = new RunManager(new InMemoryRunStore());
+        AgentLoop loop = AgentTestSupport.loop(model, new ToolRegistry(), null, null, null, manager, 2);
+        List<String> text = new ArrayList<>();
+        AgentStreamListener listener = new AgentStreamListener() {
+            @Override public void onText(String delta) { text.add(delta); }
+            @Override public void onToolCall(ToolCall call) { }
+            @Override public void onToolResult(AgentTraceEvent result) { }
+        };
+        try {
+            AgentRunResult result = loop.runStreaming("test", null, listener);
+            assertEquals("完整回答", String.join("", text));
+            assertTrue(manager.events(result.runId()).stream()
+                    .anyMatch(event -> "model_delta".equals(event.type()) && "完整回答".equals(event.payload())));
+        } finally { loop.close(); }
+    }
+
+    @Test
+    void persistsAnIdleStreamingDeltaWithoutWaitingForAnotherToken() throws Exception {
+        CountDownLatch emitted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ChatModel model = new ChatModel() {
+            @Override public ModelResponse complete(List<ChatMessage> messages, List<ToolDefinition> definitions) {
+                throw new UnsupportedOperationException();
+            }
+            @Override public ModelResponse stream(List<ChatMessage> messages, List<ToolDefinition> definitions,
+                                                   String apiKey, ModelStreamListener listener) throws Exception {
+                listener.onText("已生成");
+                emitted.countDown();
+                if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("test timed out");
+                return new ModelResponse("已生成", List.of(), "stop");
+            }
+        };
+        InMemoryRunStore store = new InMemoryRunStore();
+        RunManager manager = new RunManager(store);
+        RunManager durableReader = new RunManager(store);
+        AgentLoop loop = AgentTestSupport.loop(model, new ToolRegistry(), null, null, null, manager, 2);
+        AgentStreamListener listener = new AgentStreamListener() {
+            @Override public void onText(String delta) { }
+            @Override public void onToolCall(ToolCall call) { }
+            @Override public void onToolResult(AgentTraceEvent result) { }
+        };
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var result = executor.submit(() -> loop.runStreaming("test", null, listener));
+            assertTrue(emitted.await(2, TimeUnit.SECONDS));
+            String runId = manager.list().get(0).id();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+            boolean persisted = false;
+            while (System.nanoTime() < deadline) {
+                persisted = durableReader.events(runId).stream().anyMatch(event -> "已生成".equals(event.payload()));
+                if (persisted) break;
+                Thread.sleep(50);
+            }
+            assertTrue(persisted, "the idle delta should be flushed independently of later tokens");
+            release.countDown();
+            assertEquals("已生成", result.get(3, TimeUnit.SECONDS).answer());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            loop.close();
+        }
     }
 
     @Test

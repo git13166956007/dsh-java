@@ -79,6 +79,37 @@ class RunManagerTest {
     }
 
     @Test
+    void preservesDisplayedContentAtApprovalAndTerminalBoundaries() throws Exception {
+        RunManager manager = new RunManager(new InMemoryRunStore());
+        String waiting = manager.start(RunSpec.standalone());
+        manager.event(waiting, null, "model_delta", "partial");
+        manager.waitForApproval(waiting, "shell_exec");
+        List<RunEvent> approvalEvents = manager.events(waiting);
+        long approvalCursor = approvalEvents.get(approvalEvents.size() - 1).id();
+        assertEquals("partial", manager.events(waiting).get(1).payload());
+        manager.resume(waiting);
+        manager.event(waiting, null, "model_delta", "after approval");
+        assertEquals(true, manager.eventsAfter(waiting, approvalCursor).stream()
+                .anyMatch(event -> "after approval".equals(event.payload())));
+        manager.complete(waiting, "done");
+        assertEquals(true, manager.events(waiting).stream().anyMatch(event -> "partial".equals(event.payload())));
+
+        String failed = manager.start(RunSpec.standalone());
+        manager.event(failed, null, "model_delta", "partial");
+        manager.fail(failed, "boom");
+        assertEquals(true, manager.events(failed).stream().anyMatch(event -> "partial".equals(event.payload())));
+
+        String cancelled = manager.start(RunSpec.standalone());
+        manager.event(cancelled, null, "model_delta", "partial");
+        manager.cancel(cancelled);
+        assertEquals(true, manager.events(cancelled).stream().anyMatch(event -> "partial".equals(event.payload())));
+
+        String running = manager.start(RunSpec.standalone());
+        manager.event(running, null, "model_delta", "still active");
+        assertEquals(2, manager.events(running).size());
+    }
+
+    @Test
     void atomicTransitionDoesNotAdvanceStateWhenItsEventConflicts() throws Exception {
         InMemoryRunStore store = new InMemoryRunStore();
         RunData current = new RunData("run-atomic", "default", null, RunKind.AGENT, RunStatus.RUNNING, null, null, null,

@@ -32,6 +32,8 @@ const emptyForm = {
   supportsVision: false,
   timeoutSeconds: 120,
   requestOptionsJson: "",
+  inputPricePerMillionTokens: "",
+  outputPricePerMillionTokens: "",
 };
 
 export default function ModelsView() {
@@ -73,9 +75,11 @@ export default function ModelsView() {
     }
     setError("");
     try {
-      const { apiKey: submittedApiKey, ...editable } = form;
+      const { apiKey: submittedApiKey, inputPricePerMillionTokens, outputPricePerMillionTokens, ...editable } = form;
       const body: Record<string, unknown> = {
         ...editable,
+        inputPricePerMillionTokens: inputPricePerMillionTokens === "" ? null : Number(inputPricePerMillionTokens),
+        outputPricePerMillionTokens: outputPricePerMillionTokens === "" ? null : Number(outputPricePerMillionTokens),
         requestOptionsJson: form.requestOptionsJson || null,
         ...(submittedApiKey ? { apiKey: submittedApiKey } : {}),
       };
@@ -121,6 +125,8 @@ export default function ModelsView() {
       supportsVision: Boolean(item.supportsVision),
       timeoutSeconds: item.timeoutSeconds || 120,
       requestOptionsJson: item.requestOptionsJson || "",
+      inputPricePerMillionTokens: item.inputPricePerMillionTokens?.toString() ?? "",
+      outputPricePerMillionTokens: item.outputPricePerMillionTokens?.toString() ?? "",
     });
     setShowForm(true);
   }
@@ -212,6 +218,9 @@ export default function ModelsView() {
               onChange={(event) => update({ requestOptionsJson: event.target.value })}
             />
           </div>
+          <div className="space-y-1"><Label htmlFor="input-price">输入价格（美元 / 百万 Token）</Label><Input id="input-price" type="number" min="0" step="any" placeholder="未配置" value={form.inputPricePerMillionTokens} onChange={(event) => update({ inputPricePerMillionTokens: event.target.value })} /></div>
+          <div className="space-y-1"><Label htmlFor="output-price">输出价格（美元 / 百万 Token）</Label><Input id="output-price" type="number" min="0" step="any" placeholder="未配置" value={form.outputPricePerMillionTokens} onChange={(event) => update({ outputPricePerMillionTokens: event.target.value })} /></div>
+          <p className="text-xs text-muted-foreground md:col-span-2">价格仅用于估算后续调用费用，不会重新计算历史用量。留空表示未知。</p>
           <div className="flex flex-wrap gap-4 md:col-span-2 text-sm">
             {([
               ["enabled", "Enabled"],

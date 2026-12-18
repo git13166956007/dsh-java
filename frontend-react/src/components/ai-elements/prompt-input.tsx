@@ -495,6 +495,7 @@ export type PromptInputProps = Omit<
   multiple?: boolean;
   // When true, accepts drops anywhere on document. Default false (opt-in).
   globalDrop?: boolean;
+  onDroppedFiles?: (files: File[]) => void;
   // Render a hidden input with given name and keep it in sync for native form posts. Default false.
   syncHiddenInput?: boolean;
   // Minimal constraints
@@ -516,6 +517,7 @@ export const PromptInput = ({
   accept,
   multiple,
   globalDrop,
+  onDroppedFiles,
   syncHiddenInput,
   maxFiles,
   maxFileSize,
@@ -750,7 +752,8 @@ export const PromptInput = ({
         e.preventDefault();
       }
       if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        add(e.dataTransfer.files);
+        if (onDroppedFiles) onDroppedFiles(Array.from(e.dataTransfer.files));
+        else add(e.dataTransfer.files);
       }
     };
     form.addEventListener("dragover", onDragOver);
@@ -759,7 +762,7 @@ export const PromptInput = ({
       form.removeEventListener("dragover", onDragOver);
       form.removeEventListener("drop", onDrop);
     };
-  }, [add, globalDrop]);
+  }, [add, globalDrop, onDroppedFiles]);
 
   useEffect(() => {
     if (!globalDrop) {
@@ -776,7 +779,8 @@ export const PromptInput = ({
         e.preventDefault();
       }
       if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        add(e.dataTransfer.files);
+        if (onDroppedFiles) onDroppedFiles(Array.from(e.dataTransfer.files));
+        else add(e.dataTransfer.files);
       }
     };
     document.addEventListener("dragover", onDragOver);
@@ -785,7 +789,7 @@ export const PromptInput = ({
       document.removeEventListener("dragover", onDragOver);
       document.removeEventListener("drop", onDrop);
     };
-  }, [add, globalDrop]);
+  }, [add, globalDrop, onDroppedFiles]);
 
   useEffect(
     () => () => {

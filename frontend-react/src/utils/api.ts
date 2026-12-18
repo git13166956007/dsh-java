@@ -1,5 +1,14 @@
 export type Json = Record<string, any>;
 
+export class StreamInterruptedError extends Error {
+  constructor() { super("连接中断，正在恢复运行进度"); this.name = "StreamInterruptedError"; }
+}
+
+export class HttpResponseError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.name = "HttpResponseError"; this.status = status; }
+}
+
 export type ChatResponse = {
   message?: string;
   answer?: string;
@@ -36,6 +45,7 @@ export type ConversationTodo = {
 };
 
 export type ConversationMessage = {
+  runId?: string | null;
   role: "user" | "assistant" | "tool" | string;
   content: string;
   reasoningContent?: string;
@@ -45,6 +55,7 @@ export type ConversationMessage = {
     name: string;
     arguments?: any;
   }>;
+  attachments?: AttachmentSummary[];
 };
 
 export type ModelSummary = {
@@ -69,7 +80,12 @@ export type ModelSummary = {
   maxTokens?: number | null;
   frequencyPenalty?: number | null;
   presencePenalty?: number | null;
+  inputPricePerMillionTokens?: number | null;
+  outputPricePerMillionTokens?: number | null;
 };
+
+export type ModelUsage = { modelId: string; requestCount: number; promptTokens: number; completionTokens: number;
+  totalTokens: number; estimatedCostUsd: number; lastUsedAt?: string | null };
 
 export type ToolSummary = {
   name: string;
@@ -139,12 +155,15 @@ export type RunSummary = {
   id: string;
   kind: string;
   status: string;
+  error?: string | null;
   errorText?: string;
   conversationId?: string | null;
   parentRunId?: string | null;
   startedAt?: string;
   completedAt?: string | null;
   output?: string | null;
+  planId?: string | null;
+  modelId?: string | null;
 };
 
 export type RunEventEnvelope = {
@@ -155,17 +174,38 @@ export type RunEventEnvelope = {
     type: string;
     payload: string;
     createdAt?: string;
+    endAt?: string | null;
   };
 };
 
 export type RunEventRecord = RunEventEnvelope["event"];
+
+export type RunSnapshot = {
+  runId: string;
+  conversationId?: string | null;
+  status: string;
+  version: number;
+  text: string;
+  reasoning: string;
+  steps: Array<{
+    type: string;
+    name?: string | null;
+    content?: string | null;
+    toolCallId?: string | null;
+    createdAt?: string | null;
+  }>;
+  updatedAt?: string | null;
+};
 
 export type PlanSummary = {
   id: string;
   title?: string;
   goal?: string;
   status?: string;
-  steps?: Array<{ title?: string; detail?: string }>;
+  createdAt?: string;
+  updatedAt?: string;
+  steps?: Array<{ id?: string; stepNo?: number; title?: string; detail?: string; instruction?: string;
+    status?: string; result?: string | null; dependsOn?: number[] }>;
 };
 
 export type AgentSummary = {
@@ -182,13 +222,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
+    let message = text || `HTTP ${response.status}`;
     try {
       const payload = JSON.parse(text);
-      throw new Error(String(payload.message || payload.error || text || `HTTP ${response.status}`));
-    } catch (error) {
-      if (error instanceof Error && error.message && !/^Unexpected token/.test(error.message)) throw error;
-      throw new Error(text || `HTTP ${response.status}`);
-    }
+      message = String(payload.message || payload.error || message);
+    } catch { /* Non-JSON error responses remain readable. */ }
+    throw new HttpResponseError(response.status, message);
   }
   const text = await response.text();
   return (text.trim() ? JSON.parse(text) : undefined) as T;
@@ -201,10 +240,11 @@ function jsonBody(body: unknown): RequestInit {
 async function consumeEventStream(
   response: Response,
   onEvent: (event: string, data: any) => void,
+  idleTimeoutMs = 0,
 ): Promise<boolean> {
   if (!response.ok || !response.body) {
     const text = await response.text().catch(() => "");
-    throw new Error(text || `HTTP ${response.status}`);
+    throw new HttpResponseError(response.status, text || `HTTP ${response.status}`);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -229,7 +269,26 @@ async function consumeEventStream(
   };
 
   while (!finished) {
-    const { value, done } = await reader.read();
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    let watchdog: ReturnType<typeof window.setTimeout> | undefined;
+    try {
+      chunk = idleTimeoutMs > 0
+        ? await Promise.race([
+            reader.read(),
+            new Promise<ReadableStreamReadResult<Uint8Array>>((_, reject) => {
+              watchdog = window.setTimeout(() => reject(new StreamInterruptedError()), idleTimeoutMs);
+            }),
+          ])
+        : await reader.read();
+    }
+    catch (error) {
+      void reader.cancel().catch(() => {});
+      if ((error as { name?: string })?.name === "AbortError") throw error;
+      throw new StreamInterruptedError();
+    } finally {
+      if (watchdog !== undefined) window.clearTimeout(watchdog);
+    }
+    const { value, done } = chunk;
     buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
     const blocks = buffer.split(/\r?\n\r?\n/);
     buffer = blocks.pop() || "";
@@ -246,16 +305,14 @@ async function consumeEventStreamWithRetry(
   init: RequestInit,
   onEvent: (event: string, data: any) => void,
 ) {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
+  for (let attempt = 0; !init.signal?.aborted; attempt += 1) {
     try {
       const response = await fetch(typeof path === "function" ? path() : path, init);
-      const complete = await consumeEventStream(response, onEvent);
+      const complete = await consumeEventStream(response, onEvent, 30000);
       if (complete) return;
     } catch (error) {
       if ((error as { name?: string })?.name === "AbortError") return;
-      if (attempt === 19) throw error;
-      await new Promise((resolve) => window.setTimeout(resolve, Math.min(1000 * (attempt + 1), 5000)));
-      continue;
+      if (error instanceof HttpResponseError && error.status >= 400 && error.status < 500) throw error;
     }
     await new Promise((resolve) => window.setTimeout(resolve, Math.min(1000 * (attempt + 1), 5000)));
   }
@@ -274,13 +331,17 @@ export const api = {
     onEvent: (event: string, data: any) => void,
     signal?: AbortSignal,
   ) => {
-    const response = await fetch("/api/v1/chat/stream", {
+    let response: Response;
+    try { response = await fetch("/api/v1/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify({ message, ...options }),
       signal,
-    });
-    await consumeEventStream(response, onEvent);
+    }); } catch (error) {
+      if ((error as { name?: string })?.name === "AbortError") throw error;
+      throw new StreamInterruptedError();
+    }
+    if (!await consumeEventStream(response, onEvent)) throw new StreamInterruptedError();
   },
   approveRun: (id: string, approved: boolean, apiKey?: string) =>
     request<ChatResponse>(`/api/v1/runs/${id}/approval`, jsonBody({ approved, apiKey })),
@@ -291,13 +352,17 @@ export const api = {
     onEvent: (event: string, data: any) => void,
     signal?: AbortSignal,
   ) => {
-    const response = await fetch(`/api/v1/runs/${id}/approval/stream`, {
+    let response: Response;
+    try { response = await fetch(`/api/v1/runs/${id}/approval/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify({ approved, apiKey }),
       signal,
-    });
-    await consumeEventStream(response, onEvent);
+    }); } catch (error) {
+      if ((error as { name?: string })?.name === "AbortError") throw error;
+      throw new StreamInterruptedError();
+    }
+    if (!await consumeEventStream(response, onEvent)) throw new StreamInterruptedError();
   },
 
   uploadAttachment: async (conversationId: string, file: File) => {
@@ -309,7 +374,9 @@ export const api = {
     });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
-      throw new Error(text || `HTTP ${response.status}`);
+      let message = text || `HTTP ${response.status}`;
+      try { const payload = JSON.parse(text); message = payload.message || payload.error || message; } catch { /* text response */ }
+      throw new Error(message);
     }
     return response.json() as Promise<AttachmentSummary>;
   },
@@ -321,6 +388,7 @@ export const api = {
     request<unknown>(`/api/v1/conversations/${id}`, { method: "DELETE" }),
 
   models: () => request<ModelSummary[]>("/api/v1/models"),
+  modelUsage: (id: string) => request<ModelUsage>(`/api/v1/models/${encodeURIComponent(id)}/usage`),
   createModel: (body: Json) => request<ModelSummary>("/api/v1/models", jsonBody(body)),
   updateModel: (id: string, body: Json) =>
     request<ModelSummary>(`/api/v1/models/${id}`, {
@@ -382,16 +450,19 @@ export const api = {
   runs: (conversationId?: string) => request<RunSummary[]>(
     conversationId ? `/api/v1/runs?conversationId=${encodeURIComponent(conversationId)}` : "/api/v1/runs",
   ),
+  run: (id: string) => request<RunSummary>(`/api/v1/runs/${id}`),
   conversationTodos: (conversationId: string) =>
     request<ConversationTodo[]>(`/api/v1/conversations/${encodeURIComponent(conversationId)}/todos`),
   pendingApproval: (id: string) =>
     request<{ toolCallId?: string; toolName: string; arguments?: any }>(`/api/v1/runs/${id}/approval/pending`),
   runEvents: (id: string) => request<RunEventRecord[]>("/api/v1/runs/" + id + "/events"),
+  runSnapshot: (id: string) => request<RunSnapshot>(`/api/v1/runs/${id}/snapshot`),
   subscribeRunEvents: (
     id: string,
     cursor: () => number,
     onEvent: (event: RunEventEnvelope) => void,
     signal: AbortSignal,
+    onSnapshot: (snapshot: { events: RunEventRecord[]; version: number; status: string }) => void,
   ) =>
     (async () => {
       let lastCursor = cursor();
@@ -403,12 +474,18 @@ export const api = {
           signal,
         },
         (event, data) => {
+          if (event === "run_snapshot") {
+            const snapshot = data as { events: RunEventRecord[]; version: number; status: string };
+            lastCursor = snapshot.version;
+            onSnapshot(snapshot);
+          }
           if (event === "run_event") {
             const envelope = data as RunEventEnvelope;
             if ((envelope.id ?? 0) <= lastCursor) return;
             lastCursor = envelope.id ?? lastCursor;
             onEvent(envelope);
           }
+          if (event === "reset") throw new HttpResponseError(410, "运行记录已归档，需要重新加载");
           if (event === "done" || event === "error") return;
         },
       );
@@ -417,5 +494,9 @@ export const api = {
     request<unknown>(`/api/v1/runs/${id}/cancel`, { method: "POST" }),
 
   plans: () => request<PlanSummary[]>("/api/v1/plans"),
+  approvePlan: (id: string) => request<PlanSummary>(`/api/v1/plans/${id}/approve`, { method: "POST" }),
+  executePlan: (id: string) => request<PlanSummary>(`/api/v1/plans/${id}/execute`, { method: "POST" }),
+  cancelPlan: (id: string) => request<PlanSummary>(`/api/v1/plans/${id}/cancel`, { method: "POST" }),
+  editPlan: (id: string, body: Json) => request<PlanSummary>(`/api/v1/plans/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   agents: () => request<AgentSummary[]>("/api/v1/agents"),
 };

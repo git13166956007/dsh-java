@@ -41,6 +41,15 @@ public final class InMemoryPlanStore implements PlanStore {
     }
 
     @Override
+    public synchronized void updateDraft(PlanData plan, List<PlanStepData> editedSteps) {
+        PlanData current = plans.get(plan.id());
+        if (current == null || !TenantContext.get().equals(current.tenantId()) || current.status() != PlanStatus.DRAFT)
+            throw new IllegalStateException("plan is no longer a draft");
+        plans.put(plan.id(), plan);
+        for (PlanStepData step : editedSteps) steps.put(step.id(), step);
+    }
+
+    @Override
     public synchronized void deletePlan(String id) {
         String tenant = TenantContext.get();
         PlanData plan = plans.get(id);

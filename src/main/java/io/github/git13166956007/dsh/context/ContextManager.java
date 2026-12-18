@@ -130,6 +130,34 @@ public final class ContextManager {
         return store.replay(conversationId);
     }
 
+    /** Exposes stable session message identifiers for presentation association only. */
+    public List<ReplayMessage> replayWithIds(String conversationId) throws Exception {
+        if (!store.exists(conversationId)) throw new IllegalArgumentException("unknown conversation: " + conversationId);
+        var log = store.eventLog();
+        if (log == null) return store.replay(conversationId).stream()
+                .map(message -> new ReplayMessage(null, message)).toList();
+        List<ReplayMessage> messages = new ArrayList<>();
+        boolean deleted = false;
+        for (var event : log.read(conversationId)) {
+            String type = event.type();
+            if (io.github.git13166956007.dsh.session.event.SessionEventTypes.CREATED.equals(type)) {
+                messages.clear();
+                deleted = false;
+            } else if (io.github.git13166956007.dsh.session.event.SessionEventTypes.DELETED.equals(type)) {
+                messages.clear();
+                deleted = true;
+            } else if (!deleted && (io.github.git13166956007.dsh.session.event.SessionEventTypes.USER_MESSAGE.equals(type)
+                    || io.github.git13166956007.dsh.session.event.SessionEventTypes.ASSISTANT_MESSAGE.equals(type)
+                    || io.github.git13166956007.dsh.session.event.SessionEventTypes.TOOL_MESSAGE.equals(type))) {
+                messages.add(new ReplayMessage(event.id(),
+                        io.github.git13166956007.dsh.session.event.SessionEventCodec.readMessage(event.payload())));
+            }
+        }
+        return List.copyOf(messages);
+    }
+
+    public record ReplayMessage(String eventId, ChatMessage message) { }
+
     public String fork(String conversationId, String title) throws Exception {
         return store.fork(conversationId, title == null ? "Fork" : title);
     }
@@ -227,6 +255,18 @@ public final class ContextManager {
 
     public void append(String conversationId, String eventId, ChatMessage message) throws Exception {
         store.append(conversationId, eventId, message);
+    }
+
+    public void appendRunMessage(String conversationId, String runId, int index, ChatMessage message) throws Exception {
+        if (runId == null || runId.isBlank()) { append(conversationId, message); return; }
+        StringBuilder key = new StringBuilder(message.role().value()).append('|')
+                .append(message.content()).append('|').append(message.reasoningContent()).append('|')
+                .append(message.toolCallId());
+        for (var call : message.toolCalls()) {
+            key.append('|').append(call.id()).append('|').append(call.name()).append('|').append(call.arguments());
+        }
+        append(conversationId, io.github.git13166956007.dsh.session.event.SessionEventIds.deterministic(
+                "run-message", runId + ":" + index + ":" + key), message);
     }
 
     /**

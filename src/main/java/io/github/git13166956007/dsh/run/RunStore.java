@@ -9,6 +9,8 @@ public interface RunStore {
 
     void saveRun(RunData run) throws Exception;
 
+    default void createRun(RunData run) throws Exception { saveRun(run); }
+
     default boolean compareAndSetStatus(RunData expected, RunData next) throws Exception {
         saveRun(next);
         return true;
@@ -32,4 +34,27 @@ public interface RunStore {
     default RunEventSaveResult saveEventResult(RunEventData event) throws Exception {
         return new RunEventSaveResult(saveEvent(event), true);
     }
+
+    /** Creates an ordered display item whose text is stored in content blocks. */
+    default RunEventData createTextItem(String runId, String type) throws Exception {
+        throw new UnsupportedOperationException("run text blocks are not supported");
+    }
+
+    /** Upserts one bounded block belonging to a semantic text item. */
+    default void saveTextBlock(String runId, long itemId, int blockIndex, String content) throws Exception {
+        throw new UnsupportedOperationException("run text blocks are not supported");
+    }
+
+    /** Reads blocks in index order; an empty list means the item has no persisted blocks. */
+    default List<String> textBlocks(String runId, long itemId) throws Exception {
+        throw new UnsupportedOperationException("run text blocks are not supported");
+    }
+
+    /** Mark chat runs left by a previous single-instance process as interrupted. */
+    default void interruptOrphanedChats() throws Exception { }
+
+    /** Deletes a run's persisted display items and content blocks. */
+    default void clearEvents(String runId) throws Exception {
+    }
+
 }

@@ -9,13 +9,24 @@ public record AgentRunContext(
         String planId,
         String stepId,
         String agentId,
-        String scopeId) {
+        String scopeId,
+        String requestedRunId,
+        java.util.List<io.github.git13166956007.dsh.attachment.ChatAttachment> attachments) {
+    public AgentRunContext(String parentRunId, RunKind kind, String conversationId,
+                           String planId, String stepId, String agentId, String scopeId, String requestedRunId) {
+        this(parentRunId, kind, conversationId, planId, stepId, agentId, scopeId, requestedRunId, java.util.List.of());
+    }
+    public AgentRunContext(String parentRunId, RunKind kind, String conversationId,
+                           String planId, String stepId, String agentId, String scopeId) {
+        this(parentRunId, kind, conversationId, planId, stepId, agentId, scopeId, null);
+    }
     public AgentRunContext(String parentRunId, RunKind kind, String conversationId,
                            String planId, String stepId, String agentId) {
         this(parentRunId, kind, conversationId, planId, stepId, agentId, null);
     }
     public AgentRunContext {
         if (kind == null) kind = RunKind.AGENT;
+        attachments = attachments == null ? java.util.List.of() : java.util.List.copyOf(attachments);
     }
 
     public static AgentRunContext standalone() {
@@ -32,6 +43,14 @@ public record AgentRunContext(
     }
 
     public AgentRunContext withScopeId(String nextScopeId) {
-        return new AgentRunContext(parentRunId, kind, conversationId, planId, stepId, agentId, nextScopeId);
+        return new AgentRunContext(parentRunId, kind, conversationId, planId, stepId, agentId, nextScopeId, requestedRunId, attachments);
+    }
+
+    public AgentRunContext withRequestedRunId(String runId) {
+        return new AgentRunContext(parentRunId, kind, conversationId, planId, stepId, agentId, scopeId, runId, attachments);
+    }
+
+    public AgentRunContext withAttachments(java.util.List<io.github.git13166956007.dsh.attachment.ChatAttachment> files) {
+        return new AgentRunContext(parentRunId, kind, conversationId, planId, stepId, agentId, scopeId, requestedRunId, files);
     }
 }

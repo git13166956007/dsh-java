@@ -322,7 +322,16 @@ public final class OpenAiCompatibleChatModel implements ChatModel {
         for (ChatMessage message : ChatMessage.normalizeForModel(messages)) {
             ObjectNode item = result.addObject();
             item.put("role", message.role().value());
-            if (message.content() == null) item.putNull("content");
+            if (!message.imageDataUrls().isEmpty()) {
+                ArrayNode content = item.putArray("content");
+                if (message.content() != null && !message.content().isEmpty()) {
+                    ObjectNode text = content.addObject(); text.put("type", "text"); text.put("text", message.content());
+                }
+                for (String image : message.imageDataUrls()) {
+                    ObjectNode part = content.addObject(); part.put("type", "image_url");
+                    part.putObject("image_url").put("url", image);
+                }
+            } else if (message.content() == null) item.putNull("content");
             else item.put("content", message.content());
             if (message.reasoningContent() != null && !message.reasoningContent().isEmpty()) {
                 item.put("reasoning_content", message.reasoningContent());

@@ -19,6 +19,7 @@ import io.github.git13166956007.dsh.run.RunKind;
 import io.github.git13166956007.dsh.run.RunManager;
 import io.github.git13166956007.dsh.run.RunSpec;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -228,6 +229,8 @@ class PlanExecutorTest {
 
         AgentLoop agent = AgentTestSupport.loop(model, new ToolRegistry(), null, null, null, runs, 1);
         SubAgentProfileRegistry profiles = new SubAgentProfileRegistry(new InMemorySubAgentProfileStore(), 1);
+        List<String> observedPlanEvents = new ArrayList<String>();
+        runs.subscribe(planRunId, event -> observedPlanEvents.add(event.type()));
         try (PlanExecutor executor = new PlanExecutor(registry, agent,
                 new io.github.git13166956007.dsh.agent.SubAgentRunner(agent, profiles), runs)) {
             executor.recover();
@@ -245,6 +248,7 @@ class PlanExecutorTest {
         assertEquals(io.github.git13166956007.dsh.run.RunStatus.CANCELLED, runs.find(staleStepRunId).status());
         assertEquals(io.github.git13166956007.dsh.run.RunStatus.CANCELLED, runs.find(staleAgentRunId).status());
         assertEquals(io.github.git13166956007.dsh.run.RunStatus.COMPLETED, runs.find(planRunId).status());
+        assertTrue(observedPlanEvents.contains("plan_recovered"));
         assertTrue(runs.events(planRunId).stream().anyMatch(event -> "plan_recovered".equals(event.type())));
     }
 }

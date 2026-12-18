@@ -46,6 +46,10 @@ import io.github.git13166956007.dsh.memory.MemoryStore;
 import io.github.git13166956007.dsh.run.InMemoryRunStore;
 import io.github.git13166956007.dsh.run.MariaDbRunStore;
 import io.github.git13166956007.dsh.run.RunManager;
+import io.github.git13166956007.dsh.run.ChatTurnManager;
+import io.github.git13166956007.dsh.run.RunSnapshotService;
+import io.github.git13166956007.dsh.run.InMemoryChatTurnStore;
+import io.github.git13166956007.dsh.run.MariaDbChatTurnStore;
 import io.github.git13166956007.dsh.run.RunStore;
 import io.github.git13166956007.dsh.skill.SkillRegistry;
 import io.github.git13166956007.dsh.skill.InMemorySkillStateStore;
@@ -135,6 +139,8 @@ public class DshRuntimeConfiguration {
                         environment.getProperty("dsh.persistence.username"),
                         environment.getProperty("dsh.persistence.password"), new ObjectMapper())
                 : null);
+        // Stream deltas are transient; display content is persisted in bounded text blocks.
+        runtime.events().excludeFromJournal(io.github.git13166956007.dsh.agent.AgentEvents.STREAM_DELTA);
         try {
             runtime.install(new io.github.git13166956007.dsh.plugin.RuntimeServicePlugin<>(
                     "core.events", DshServices.EVENTS, runtime.events()));
@@ -471,18 +477,48 @@ public class DshRuntimeConfiguration {
 
     @Bean
     public RunManager runManager(RunStore store) {
-        return new RunManager(store);
+        RunManager manager = new RunManager(store);
+        try {
+            manager.interruptOrphanedChats();
+        } catch (Exception exception) {
+            throw new IllegalStateException("failed to mark interrupted chat runs", exception);
+        }
+        return manager;
     }
 
     @Bean
-    public ChatModel chatModel(ObjectMapper objectMapper, ModelRegistry modelRegistry, Environment environment) {
+    public RunSnapshotService runSnapshotService(RunManager runManager) {
+        return new RunSnapshotService(runManager);
+    }
+
+    @Bean
+    public ChatTurnManager chatTurnManager(Environment environment) {
+        boolean enabled = Boolean.parseBoolean(environment.getProperty("dsh.persistence.enabled", "false"));
+        if (!enabled) return new ChatTurnManager(new InMemoryChatTurnStore());
+        return new ChatTurnManager(new MariaDbChatTurnStore(
+                environment.getProperty("dsh.persistence.jdbc-url"),
+                environment.getProperty("dsh.persistence.username"),
+                environment.getProperty("dsh.persistence.password")));
+    }
+
+    @Bean
+    public ChatModel chatModel(ObjectMapper objectMapper, ModelRegistry modelRegistry, Environment environment,
+                               io.github.git13166956007.dsh.attachment.AttachmentService attachments) {
         ModelRouter router = new ModelRouter(modelRegistry, objectMapper);
+        router.setAttachmentService(attachments);
         ModelConnectionPool pool = new ModelConnectionPool(
                 Integer.parseInt(environment.getProperty("dsh.model.pool.max-concurrent", "10")),
                 Integer.parseInt(environment.getProperty("dsh.model.pool.max-per-minute", "60")));
         router.setConnectionPool(pool);
         modelRegistry.setDefaultTokenizer(new ExactTokenizer());
         return router;
+    }
+
+    @Bean
+    public io.github.git13166956007.dsh.attachment.AttachmentService attachmentService(
+            Environment environment, ObjectMapper objectMapper) {
+        return new io.github.git13166956007.dsh.attachment.AttachmentService(
+                Path.of(environment.getProperty("dsh.uploads.directory", "uploads")), objectMapper);
     }
 
     @Bean

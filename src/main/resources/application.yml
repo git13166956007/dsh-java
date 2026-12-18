@@ -1,6 +1,10 @@
 spring:
   application:
     name: dsh-java
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   flyway:
     enabled: ${DSH_FLYWAY_ENABLED:true}
     url: ${spring.datasource.url:${DSH_DB_URL:jdbc:mariadb://127.0.0.1:3307/dsh}}

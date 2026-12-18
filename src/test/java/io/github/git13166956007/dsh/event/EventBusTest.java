@@ -1,6 +1,7 @@
 package io.github.git13166956007.dsh.event;
 
 import io.github.git13166956007.dsh.plugin.Registration;
+import io.github.git13166956007.dsh.agent.AgentEvents;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.JsonNodeFactory;
 
@@ -47,6 +48,33 @@ public final class EventBusTest {
         assertEquals("start-high-low", bus.rewrite(TEXT, "start"));
         assertEquals(1, journal.read().size());
         assertEquals(false, journal.read().get(0).failed());
+        bus.close();
+    }
+
+    @Test
+    void excludedStreamDeltasStillRunHandlersButNeverReachJournal() throws Exception {
+        InMemoryEventJournal journal = new InMemoryEventJournal();
+        EventBus bus = new EventBus(journal);
+        bus.excludeFromJournal(AgentEvents.STREAM_DELTA);
+        AtomicInteger calls = new AtomicInteger();
+        bus.on(AgentEvents.STREAM_DELTA, (value, next) -> {
+            calls.incrementAndGet();
+            if (value.delta().equals("fail")) throw new IllegalStateException("fixture");
+            if (value.delta().equals("reject")) return EventOutcome.reject("blocked");
+            return next.proceed(new AgentEvents.StreamDelta(value.runId(), value.kind(), value.delta() + "!"));
+        });
+
+        assertEquals("hello!", bus.rewrite(AgentEvents.STREAM_DELTA,
+                new AgentEvents.StreamDelta("run", "text", "hello")).delta());
+        assertThrows(IllegalStateException.class, () -> bus.rewrite(AgentEvents.STREAM_DELTA,
+                new AgentEvents.StreamDelta("run", "text", "fail")));
+        assertThrows(EventBus.EventRejectedException.class, () -> bus.rewrite(AgentEvents.STREAM_DELTA,
+                new AgentEvents.StreamDelta("run", "text", "reject")));
+        assertEquals(3, calls.get());
+        assertEquals(0, journal.read().size());
+        bus.rewrite(TEXT, "ordinary event");
+        assertEquals(1, journal.read().size());
+        assertEquals(TEXT.name(), journal.read().get(0).eventName());
         bus.close();
     }
 

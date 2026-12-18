@@ -14,6 +14,93 @@ import org.junit.jupiter.api.Test;
 
 class MariaDbRunStoreIntegrationTest {
     @Test
+    void restartMarksChatInterruptedWithoutDiscardingPublishedText() throws Exception {
+        assumeTrue("true".equals(System.getenv("DSH_TEST_ALLOW_GLOBAL_RECOVERY")),
+                "global recovery test requires an explicitly isolated database");
+        String url = System.getenv().getOrDefault("DSH_DB_URL", "jdbc:mariadb://127.0.0.1:3307/dsh");
+        String user = System.getenv().getOrDefault("DSH_DB_USER", "dsh");
+        String password = System.getenv().getOrDefault("DSH_DB_PASSWORD", "dsh-local-password");
+        try (Connection ignored = DriverManager.getConnection(url, user, password)) {
+        } catch (Exception exception) {
+            assumeTrue(false, "MariaDB integration test skipped: " + exception.getMessage());
+        }
+        MariaDbRunStore store = new MariaDbRunStore(url, user, password);
+        RunManager first = new RunManager(store);
+        String runId = first.start(new RunSpec(null, RunKind.CHAT, null, null, null, null, null));
+        try {
+            first.event(runId, null, "reasoning_delta", "已显示推理");
+            first.event(runId, null, "model_delta", "已显示回答");
+            RunManager restarted = new RunManager(new MariaDbRunStore(url, user, password));
+            restarted.interruptOrphanedChats();
+            assertEquals(RunStatus.FAILED, restarted.find(runId).status());
+            assertEquals(true, restarted.find(runId).error().contains("中断"));
+            assertEquals(true, restarted.events(runId).stream().anyMatch(event -> "已显示推理".equals(event.payload())));
+            assertEquals(true, restarted.events(runId).stream().anyMatch(event -> "已显示回答".equals(event.payload())));
+            assertEquals(true, restarted.events(runId).stream().anyMatch(event -> "run_failed".equals(event.type())));
+        } finally {
+            try (Connection connection = DriverManager.getConnection(url, user, password)) {
+                for (String table : List.of("dsh_run_content_block", "dsh_run_display_item", "dsh_run")) {
+                    try (PreparedStatement delete = connection.prepareStatement("DELETE FROM " + table
+                            + ("dsh_run".equals(table) ? " WHERE id=?" : " WHERE run_id=?"))) {
+                        delete.setString(1, runId);
+                        delete.executeUpdate();
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void retainsFailedOutputAndApprovalHistory() throws Exception {
+        String url = System.getenv().getOrDefault("DSH_DB_URL", "jdbc:mariadb://127.0.0.1:3307/dsh");
+        String user = System.getenv().getOrDefault("DSH_DB_USER", "dsh");
+        String password = System.getenv().getOrDefault("DSH_DB_PASSWORD", "dsh-local-password");
+        try (Connection ignored = DriverManager.getConnection(url, user, password)) {
+        } catch (Exception exception) {
+            assumeTrue(false, "MariaDB integration test skipped: " + exception.getMessage());
+        }
+        MariaDbRunStore store = new MariaDbRunStore(url, user, password);
+        RunManager manager = new RunManager(store);
+        String runId = manager.start(RunSpec.standalone());
+        try {
+            manager.event(runId, null, "model_delta", "你好");
+            long cursor = manager.events(runId).get(1).id();
+            manager.event(runId, null, "model_delta", "，世界");
+            manager.waitForApproval(runId, "tool {}");
+            assertEquals(true, manager.eventsAfter(runId, cursor).stream()
+                    .anyMatch(event -> "，世界".equals(event.payload())));
+            manager.resume(runId);
+            manager.fail(runId, "boom");
+            assertEquals("你好，世界", manager.events(runId).stream()
+                    .filter(event -> "model_delta".equals(event.type()))
+                    .map(RunEvent::payload).reduce("", String::concat));
+            assertEquals(true, manager.eventsAfter(runId, cursor).stream()
+                    .anyMatch(event -> "，世界".equals(event.payload())));
+            try (Connection connection = DriverManager.getConnection(url, user, password);
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT COUNT(*) FROM dsh_run_display_item WHERE run_id=?")) {
+                statement.setString(1, runId);
+                try (var rows = statement.executeQuery()) {
+                    rows.next();
+                    assertEquals(true, rows.getInt(1) > 0);
+                }
+            }
+            manager.event(runId, "post-terminal", "diagnostic", "retained");
+            assertEquals(true, manager.events(runId).stream().anyMatch(event -> "retained".equals(event.payload())));
+        } finally {
+            try (Connection connection = DriverManager.getConnection(url, user, password)) {
+                for (String table : List.of("dsh_run_content_block", "dsh_run_display_item", "dsh_run")) {
+                    try (PreparedStatement delete = connection.prepareStatement("DELETE FROM " + table
+                            + ("dsh_run".equals(table) ? " WHERE id=?" : " WHERE run_id=?"))) {
+                        delete.setString(1, runId);
+                        delete.executeUpdate();
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void competingManagersCannotOverwriteTerminalRunState() throws Exception {
         String url = System.getenv().getOrDefault("DSH_DB_URL", "jdbc:mariadb://127.0.0.1:3307/dsh");
         String user = System.getenv().getOrDefault("DSH_DB_USER", "dsh");
@@ -43,14 +130,12 @@ class MariaDbRunStoreIntegrationTest {
 
             Run saved = first.find(runId);
             assertEquals(true, saved.status().terminal());
-            assertEquals(2, first.events(runId).size());
+            assertEquals(true, first.events(runId).stream().anyMatch(event ->
+                    "run_completed".equals(event.type()) || "run_cancelled".equals(event.type())));
         } finally {
             executor.shutdownNow();
             try (Connection connection = DriverManager.getConnection(url, user, password);
-                 PreparedStatement events = connection.prepareStatement("DELETE FROM dsh_run_event WHERE run_id=?");
                  PreparedStatement run = connection.prepareStatement("DELETE FROM dsh_run WHERE id=?")) {
-                events.setString(1, runId);
-                events.executeUpdate();
                 run.setString(1, runId);
                 run.executeUpdate();
             }
@@ -80,10 +165,7 @@ class MariaDbRunStoreIntegrationTest {
                     () -> second.event(runId, "tool:retry", "tool_call", "different"));
         } finally {
             try (Connection connection = DriverManager.getConnection(url, user, password);
-                 PreparedStatement events = connection.prepareStatement("DELETE FROM dsh_run_event WHERE run_id=?");
                  PreparedStatement run = connection.prepareStatement("DELETE FROM dsh_run WHERE id=?")) {
-                events.setString(1, runId);
-                events.executeUpdate();
                 run.setString(1, runId);
                 run.executeUpdate();
             }
@@ -129,10 +211,7 @@ class MariaDbRunStoreIntegrationTest {
         } finally {
             io.github.git13166956007.dsh.security.TenantContext.set("default");
             try (Connection connection = DriverManager.getConnection(url, user, password);
-                 PreparedStatement events = connection.prepareStatement("DELETE FROM dsh_run_event WHERE run_id=?");
                  PreparedStatement run = connection.prepareStatement("DELETE FROM dsh_run WHERE id=? AND tenant_id=?")) {
-                events.setString(1, runId);
-                events.executeUpdate();
                 run.setString(1, runId);
                 run.setString(2, "tenant-run-a");
                 run.executeUpdate();

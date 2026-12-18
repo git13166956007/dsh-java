@@ -19,9 +19,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class ModelRouter implements ChatModel {
     private final ModelRegistry registry;
     private final ObjectMapper objectMapper;
+    private io.github.git13166956007.dsh.attachment.AttachmentService attachments;
     private volatile ModelConnectionPool connectionPool;
 
     public void setConnectionPool(ModelConnectionPool pool) { this.connectionPool = pool; }
+    public void setAttachmentService(io.github.git13166956007.dsh.attachment.AttachmentService service) { this.attachments = service; }
 
     public ModelRouter(ModelRegistry registry, ObjectMapper objectMapper) {
         this.registry = registry;
@@ -63,9 +65,10 @@ public final class ModelRouter implements ChatModel {
                 }
             }
             try {
-                ModelResponse response = client(withReasoningEffort(profile, reasoningEffort)).complete(messages, effectiveTools(profile, tools), apiKey);
+                List<ChatMessage> resolved = materialize(profile, messages);
+                ModelResponse response = client(withReasoningEffort(profile, reasoningEffort)).complete(resolved, effectiveTools(profile, tools), apiKey);
                 registry.recordSuccess(profile.id(), elapsedMs(started));
-                registry.recordUsage(profile.id(), messages, response);
+                registry.recordUsage(profile.id(), resolved, response);
                 return response;
             } catch (Exception exception) {
                 registry.recordFailure(profile.id(), elapsedMs(started), exception);
@@ -96,6 +99,7 @@ public final class ModelRouter implements ChatModel {
             List<ToolDefinition> effectiveTools = effectiveTools(profile, tools);
             long started = System.nanoTime();
             try {
+                List<ChatMessage> resolved = materialize(profile, messages);
                 ModelStreamListener guardedListener = new ModelStreamListener() {
                     @Override
                     public void onText(String delta) {
@@ -111,15 +115,15 @@ public final class ModelRouter implements ChatModel {
                 };
                 ModelResponse response;
                 if (!profile.supportsStreaming()) {
-                    response = client(withReasoningEffort(profile, reasoningEffort)).complete(messages, effectiveTools, apiKey);
+                    response = client(withReasoningEffort(profile, reasoningEffort)).complete(resolved, effectiveTools, apiKey);
                     emitResponse(response, guardedListener);
                 } else {
-                    response = client(withReasoningEffort(profile, reasoningEffort)).stream(messages, effectiveTools, apiKey, guardedListener);
+                    response = client(withReasoningEffort(profile, reasoningEffort)).stream(resolved, effectiveTools, apiKey, guardedListener);
                     // Some compatible endpoints return a normal JSON completion despite stream=true.
                     if (!emitted.get()) emitResponse(response, guardedListener);
                 }
                 registry.recordSuccess(profile.id(), elapsedMs(started));
-                registry.recordUsage(profile.id(), messages, response);
+                registry.recordUsage(profile.id(), resolved, response);
                 return response;
             } catch (Exception exception) {
                 registry.recordFailure(profile.id(), elapsedMs(started), exception);
@@ -136,6 +140,28 @@ public final class ModelRouter implements ChatModel {
 
     private static List<ToolDefinition> effectiveTools(ModelProfileData profile, List<ToolDefinition> tools) {
         return profile.supportsTools() ? tools : List.of();
+    }
+
+    private List<ChatMessage> materialize(ModelProfileData profile, List<ChatMessage> messages) throws IOException {
+        List<ChatMessage> resolved = new java.util.ArrayList<>();
+        for (ChatMessage message : messages) {
+            if (message.attachments().isEmpty()) { resolved.add(message); continue; }
+            if (attachments == null) throw new ModelConfigurationException("附件服务不可用");
+            StringBuilder text = new StringBuilder(message.content() == null ? "" : message.content());
+            List<String> images = new java.util.ArrayList<>();
+            for (var file : message.attachments()) {
+                if (file.image()) {
+                    if (!profile.supportsVision()) throw new ModelConfigurationException("当前模型未启用图片识别，请切换到支持视觉的模型");
+                    if (!java.util.Set.of("deepseek", "openai", "openai_compatible").contains(profile.provider()))
+                        throw new ModelConfigurationException("当前模型提供商尚不支持图片附件");
+                    images.add(attachments.dataUrl(file));
+                } else {
+                    text.append("\n\n附件：").append(file.name()).append("\n").append(attachments.text(file));
+                }
+            }
+            resolved.add(message.withModelContent(text.toString(), images));
+        }
+        return List.copyOf(resolved);
     }
 
     private static void emitResponse(ModelResponse response, ModelStreamListener listener) {

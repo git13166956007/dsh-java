@@ -146,7 +146,11 @@ Sub-agent Profile 管理接口为 `GET/POST/PATCH/DELETE /api/v1/sub-agents`。�
 
 记忆接口为 `GET /api/v1/memories`、`GET /api/v1/memories/search`、`POST /api/v1/memories` 和 `DELETE /api/v1/memories/{id}`。记忆按 `namespace + subjectKey` 隔离，当前聊天会以 `conversation + conversationId` 自动检索相关记忆并注入系统上下文；前端 Memory Tab 可以显式添加和删除记忆。设置 `DSH_MEMORY_AUTO_EXTRACT_ENABLED=true` 后，每次完成聊天会用模型提取少量持久化事实/偏好，自动过滤疑似密钥、密码和短期任务信息并去重；提取失败不会影响聊天结果。
 
-运行追踪接口为 `GET /api/v1/runs`、`GET /api/v1/runs/{id}`、`GET /api/v1/runs/{id}/events`、`GET /api/v1/runs/{id}/events/stream`、`GET /api/v1/runs/{id}/tree` 和 `POST /api/v1/runs/{id}/cancel`。聊天响应和流式 `done` 事件会返回 `runId`；计划执行和后台子智能体会创建父子运行树，可按 `planId` 或 `parentRunId` 查询。每个运行会记录模型响应、工具调用、工具结果、重试和终态，启用 MariaDB 时会持久化到 `dsh_run` 与 `dsh_run_event`。事件流会先回放历史事件，再推送实时事件，前端 Plan Inspector 和 Sub-agent Run Inspector 用它显示步骤进度。
+运行追踪接口为 `GET /api/v1/runs`、`GET /api/v1/runs/{id}`、`GET /api/v1/runs/{id}/snapshot`、`GET /api/v1/runs/{id}/events`、`GET /api/v1/runs/{id}/events/stream`、`GET /api/v1/runs/{id}/tree` 和 `POST /api/v1/runs/{id}/cancel`。启用 MariaDB 时，`dsh_run_display_item` 保存有序的展示步骤，流式文本以不超过 16 KiB 的 UTF-8 内容块存于 `dsh_run_content_block`；独立任务约每秒写入变更，步骤结束和终态时立即保存。SSE 增量只保存在有界进程内缓冲中，重连时先接收当前运行状态，再接收其后的增量；缓冲过期时重新获取状态。展示记录不作为模型上下文或 Agent 执行续体。旧版 `dsh_run_stream_chunk` 已停用，不迁移旧数据。`dsh_event_journal` 仍保存其他运行事件，但不再保存逐条模型文本增量。
+
+当前恢复流程仅支持单应用实例：启动时会将残留的 `RUNNING` 聊天标记为中断，并保留已经提交的内容；不能在共享数据库上同时运行多个应用实例。网络重连从内存恢复最新内容及仍在产生的增量；进程中断后只能恢复最后一次成功保存的内容，正常情况下可能丢失约一秒，数据库写入异常时可能更多，也无法从原 token 恢复生成。机器断电保障取决于数据库和存储的同步落盘配置，尚需针对部署环境做断电测试。
+
+`dsh_chat_turn` 记录请求 ID；新会话的用户消息可通过稳定 ID 关联运行。轮次、用户消息和 Run 尚未处于同一事务，故不能将其描述为完整的 exactly-once 保证。
 
 同一个 `conversationId` 会复用最近的历史消息；不传时服务会创建新的会话 ID。会话管理接口为 `GET /api/v1/conversations`、`PATCH /api/v1/conversations/{id}`、`DELETE /api/v1/conversations/{id}` 和 `GET /api/v1/conversations/search?query=...`，支持列表、重命名、删除和跨会话搜索；删除会话时同时删除其消息。工具管理接口为 `GET /api/v1/tools` 和 `PATCH /api/v1/tools/{name}`，请求体示例为 `{"enabled":false}`。
 

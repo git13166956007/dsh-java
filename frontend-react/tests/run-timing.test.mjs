@@ -16,13 +16,14 @@ test("restores reasoning output duration only for matching text", () => {
   deepStrictEqual(matchReasoningTimings(steps, [{ ...recorded[0], description: "其他内容" }]), steps);
 });
 
-test("restores only uniquely matched completed chat runs", () => {
+test("restores chat timings using run IDs, including identical answers", () => {
   const messages = [
     { role: "user", content: "问题" },
+    { role: "assistant", content: "唯一回答", runId: "one" },
+    { role: "assistant", content: "重复回答", runId: "two" },
+    { role: "assistant", content: "重复回答", runId: "three" },
+    { role: "assistant", content: "无效时间", runId: "four" },
     { role: "assistant", content: "唯一回答" },
-    { role: "assistant", content: "重复回答" },
-    { role: "assistant", content: "重复回答" },
-    { role: "assistant", content: "无效时间" },
   ];
   const start = "2026-01-01T00:00:00Z";
   const end = "2026-01-01T00:00:05Z";
@@ -33,9 +34,10 @@ test("restores only uniquely matched completed chat runs", () => {
   ]);
   equal(result[1].runId, "one");
   equal(result[1].completedAt - result[1].startedAt, 5000);
-  equal(result[2].runId, undefined);
-  equal(result[3].runId, undefined);
-  equal(result[4].runId, undefined);
+  equal(result[2].completedAt - result[2].startedAt, 5000);
+  equal(result[3].completedAt - result[3].startedAt, 5000);
+  equal(result[4].completedAt, undefined);
+  equal(result[5].runId, undefined);
 });
 
 test("restores tool durations only when the recorded sequence matches", () => {

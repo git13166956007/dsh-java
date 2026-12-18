@@ -132,20 +132,6 @@ CREATE TABLE IF NOT EXISTS dsh_run (
     INDEX idx_dsh_run_tenant (tenant_id, started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS dsh_run_event (
-    event_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
-    run_id CHAR(36) NOT NULL,
-    event_key VARCHAR(191) NULL,
-    event_type VARCHAR(64) NOT NULL,
-    payload LONGTEXT NULL,
-    created_at TIMESTAMP(3) NOT NULL,
-    CONSTRAINT fk_dsh_run_event_run FOREIGN KEY (run_id) REFERENCES dsh_run (id) ON DELETE CASCADE,
-    UNIQUE KEY uq_dsh_run_event_key (run_id, event_key),
-    INDEX idx_dsh_run_event_run (run_id, event_id),
-    INDEX idx_dsh_run_event_tenant (tenant_id, run_id, event_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS dsh_agent_continuation (
     run_id CHAR(36) NOT NULL PRIMARY KEY,
     payload LONGTEXT NOT NULL,
@@ -355,4 +341,41 @@ CREATE TABLE IF NOT EXISTS dsh_audit_event (
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     INDEX idx_dsh_audit_tenant_time (tenant_id, created_at DESC),
     INDEX idx_dsh_audit_user (user_id, created_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dsh_run_display_item (
+    tenant_id VARCHAR(128) NOT NULL,
+    run_id CHAR(36) NOT NULL,
+    first_seq BIGINT NOT NULL,
+    event_seq BIGINT NOT NULL,
+    event_key VARCHAR(191) NULL,
+    event_type VARCHAR(128) NOT NULL,
+    payload LONGTEXT NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    end_at TIMESTAMP(3) NULL,
+    content_in_blocks BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (tenant_id, run_id, event_seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dsh_run_content_block (
+    tenant_id VARCHAR(128) NOT NULL,
+    run_id CHAR(36) NOT NULL,
+    item_seq BIGINT NOT NULL,
+    block_index INT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, run_id, item_seq, block_index)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dsh_chat_turn (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    tenant_id VARCHAR(128) NOT NULL DEFAULT 'default',
+    conversation_id CHAR(36) NOT NULL,
+    request_id VARCHAR(128) NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    root_run_id CHAR(36) NULL,
+    created_at TIMESTAMP(3) NOT NULL,
+    updated_at TIMESTAMP(3) NOT NULL,
+    UNIQUE KEY uq_dsh_chat_turn_request (tenant_id, conversation_id, request_id),
+    INDEX idx_dsh_chat_turn_run (tenant_id, root_run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -11,5 +11,10 @@ public interface PlanStore {
 
     void saveStep(PlanStepData step) throws Exception;
 
+    /** Atomically updates a draft plan and its existing steps. */
+    default void updateDraft(PlanData plan, List<PlanStepData> steps) throws Exception {
+        throw new UnsupportedOperationException("draft editing is not supported by this store");
+    }
+
     void deletePlan(String id) throws Exception;
 }

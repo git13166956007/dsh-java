@@ -35,6 +35,7 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { ModelSelector } from "@/components/ai-elements/model-selector";
 import { Badge } from "@/components/ui/badge";
+import type { AgentMode } from "@/utils/agent-mode";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -68,6 +69,8 @@ type Props = {
   agents: AgentSummary[];
   agentId: string;
   onAgentChange: (id: string) => void;
+  mode: AgentMode;
+  onModeChange: (mode: AgentMode) => void;
   tools: ToolSummary[];
   skills: SkillSummary[];
   permissionMode: string;
@@ -105,6 +108,29 @@ const reasoningEfforts = [
   { value: "xhigh", label: "极高" },
   { value: "max", label: "最高" },
 ] as const;
+
+const agentModes: Array<{ value: AgentMode; label: string; hint: string }> = [
+  { value: "chat", label: "Ask", hint: "回答问题；需要时可调用工具" },
+  { value: "planning", label: "Plan", hint: "只读分析并制定方案" },
+  { value: "execution", label: "Build", hint: "执行任务，工具操作遵循权限设置" },
+];
+
+function ModeSelector({ value, onChange, disabled }: { value: AgentMode; onChange: (value: AgentMode) => void; disabled: boolean }) {
+  const selected = agentModes.find((mode) => mode.value === value) || agentModes[0];
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild><button type="button" disabled={disabled} aria-label={`工作模式：${selected.label}`}
+      className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border bg-background px-3 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+      {selected.label}<ChevronDown className="size-3.5" />
+    </button></DropdownMenuTrigger>
+    <DropdownMenuContent side="top" align="start" className="w-64 rounded-xl p-1.5">
+      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">工作模式</DropdownMenuLabel>
+      {agentModes.map((mode) => <DropdownMenuItem key={mode.value} className="items-start gap-2 py-2" onSelect={() => onChange(mode.value)}>
+        <div className="min-w-0 flex-1"><div>{mode.label}</div><div className="mt-0.5 text-xs text-muted-foreground">{mode.hint}</div></div>
+        {mode.value === value && <Check className="mt-0.5 size-4" />}
+      </DropdownMenuItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
 
 function ReasoningSelector({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const selected = reasoningEfforts.find((effort) => effort.value === value) || reasoningEfforts[0];
@@ -156,6 +182,8 @@ export function ChatComposer({
   agents,
   agentId,
   onAgentChange,
+  mode,
+  onModeChange,
   tools,
   skills,
   permissionMode,
@@ -172,6 +200,9 @@ export function ChatComposer({
   const slashDraft = useRef<string | null>(null);
   const [mention, setMention] = useState<{ query: string; start: number; end: number } | null>(null);
   const busy = status === "submitted" || status === "streaming";
+  const selectedModel = models.find((item) => item.id === modelId);
+  const visionUnavailable = attachments.some((file) => file.contentType?.startsWith("image/"))
+    && selectedModel?.supportsVision === false;
 
   const slashQuery =
     value.startsWith("/") && !/\s/.test(value) ? value.slice(1).toLowerCase() : null;
@@ -242,14 +273,16 @@ export function ChatComposer({
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
-  function applySlash(insert: string) {
+  function applySlash(insert: string, key?: string) {
+    if (busy && key === "plan") return;
+    if (key === "plan") onModeChange("planning");
     onChange(`${insert}${slashDraft.current || ""}`);
     slashDraft.current = null;
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
   function submit() {
-    if (busy || !value.trim()) return;
+    if (busy || uploading || visionUnavailable || (!value.trim() && !attachments.length)) return;
     onSubmit();
   }
 
@@ -271,7 +304,7 @@ export function ChatComposer({
       else if (slashQuery != null) {
         const command = slashCommands.find(([key, label]) =>
           `${key} ${label}`.toLowerCase().includes(slashQuery));
-        if (command) applySlash(command[2]);
+        if (command) applySlash(command[2], command[0]);
       }
       else submit();
     }
@@ -286,7 +319,7 @@ export function ChatComposer({
               {slashCommands
                 .filter(([key, label]) => `${key} ${label}`.toLowerCase().includes(slashQuery))
                 .map(([key, label, insert]) => (
-                  <PromptInputCommandItem key={key} value={`${key}-${label}`} onSelect={() => applySlash(insert)}>
+                  <PromptInputCommandItem key={key} value={`${key}-${label}`} onSelect={() => applySlash(insert, key)}>
                     <span className="text-muted-foreground">/{key}</span>
                     {label}
                   </PromptInputCommandItem>
@@ -350,6 +383,7 @@ export function ChatComposer({
       ) : null}
 
       <PromptInput
+        onDroppedFiles={(files) => { if (!uploading && !busy) onUpload(files); }}
         className="[&_[data-slot=input-group]]:rounded-[1.5rem] [&_[data-slot=input-group]]:border-transparent [&_[data-slot=input-group]]:bg-[#f0f0f0] [&_[data-slot=input-group]]:shadow-none [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:border-border [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:ring-2 [&_[data-slot=input-group]]:has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20"
         onSubmit={() => {
           if (mention && mentionOptions[0]) {
@@ -363,7 +397,7 @@ export function ChatComposer({
           <PromptInputHeader className="gap-1.5 px-4 pt-4">
             {attachments.map((file) => (
               <Badge key={file.fileId} variant="secondary" className="gap-1.5 font-normal">
-                <FileText />
+                {file.contentType?.startsWith("image/") ? <img src={`/api/v1/attachments/${encodeURIComponent(file.fileId)}`} alt="" className="size-7 rounded object-cover" /> : <FileText />}
                 <span className="max-w-48 truncate">{file.name}</span>
                 <span>{formatBytes(file.size)}</span>
                 <button type="button" aria-label={`移除 ${file.name}`} onClick={() => onRemoveAttachment(file.fileId)}>
@@ -371,6 +405,7 @@ export function ChatComposer({
                 </button>
               </Badge>
             ))}
+            {visionUnavailable && <span role="alert" className="w-full text-xs text-amber-700">当前模型未启用视觉能力，请选择支持图片的模型。</span>}
           </PromptInputHeader>
         ) : null}
         <PromptInputBody>
@@ -387,9 +422,13 @@ export function ChatComposer({
             }}
             onClick={(event) => updateMention(value, event.currentTarget.selectionStart)}
             onKeyDown={handleKeyDown}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+              if (files.length) { event.preventDefault(); if (!uploading && !busy) onUpload(files); }
+            }}
           />
         </PromptInputBody>
-        <PromptInputFooter className="gap-2 px-3 pb-3 pt-1">
+        <PromptInputFooter className="flex-wrap gap-2 px-3 pb-3 pt-1">
           <input
             ref={fileRef}
             className="hidden"
@@ -410,8 +449,8 @@ export function ChatComposer({
               {permissionMode === "FULL_ACCESS" ? <span aria-hidden="true" className="absolute right-0 top-0 size-2.5 rounded-full bg-amber-500 ring-2 ring-background" /> : null}
             </PromptInputActionMenuTrigger>
             <PromptInputActionMenuContent side="top" align="start" className="w-60 rounded-xl p-1.5">
-              <PromptInputActionMenuItem disabled={uploading} onSelect={() => fileRef.current?.click()}>
-                <Paperclip />上传附件
+              <PromptInputActionMenuItem disabled={uploading || busy} onSelect={() => fileRef.current?.click()}>
+                <Paperclip />上传图片或文本
               </PromptInputActionMenuItem>
               <PromptInputActionMenuItem onSelect={() => { slashDraft.current = value; onChange("/"); requestAnimationFrame(() => textareaRef.current?.focus()); }}>
                 <Slash />快捷指令 <span className="ml-auto text-xs text-muted-foreground">/</span>
@@ -452,6 +491,8 @@ export function ChatComposer({
             </PromptInputActionMenuContent>
           </PromptInputActionMenu>
 
+          <ModeSelector value={mode} onChange={onModeChange} disabled={busy} />
+
           {permissionMode === "FULL_ACCESS" ? <span className="hidden text-xs text-amber-700 sm:inline">完全访问</span> : null}
 
           <div className="ml-auto flex min-w-0 items-center gap-2">
@@ -462,7 +503,7 @@ export function ChatComposer({
               aria-label={busy ? "停止生成" : "发送消息"}
               title={busy ? "停止生成" : "发送消息"}
               className="size-9 shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-[#808080] disabled:text-white disabled:opacity-100"
-              disabled={!value.trim() && !busy}
+              disabled={!busy && (uploading || visionUnavailable || (!value.trim() && !attachments.length))}
               onStop={onStop}
             >
               {busy ? null : <ArrowUp className="size-4" />}

@@ -25,6 +25,7 @@ public final class EventBus implements AutoCloseable {
             new ConcurrentHashMap<EventKey<?>, CopyOnWriteArrayList<RegisteredHandler<?>>>();
     private final ExecutorService executor;
     private final EventJournal journal;
+    private final java.util.Set<String> journalExcludedEvents = ConcurrentHashMap.newKeySet();
     private final ObjectMapper objectMapper;
     private volatile DeadLetterQueue dlq;
 
@@ -34,6 +35,12 @@ public final class EventBus implements AutoCloseable {
 
     public void setDeadLetterQueue(DeadLetterQueue dlq) { this.dlq = dlq; }
     public DeadLetterQueue deadLetterQueue() { return dlq; }
+
+    /** Exclude high-volume events from the journal without changing event dispatch. */
+    public void excludeFromJournal(EventKey<?> key) {
+        if (key == null) throw new IllegalArgumentException("event key is required");
+        journalExcludedEvents.add(key.name());
+    }
 
     public EventBus(EventJournal journal) {
         this.journal = journal;
@@ -196,7 +203,7 @@ public final class EventBus implements AutoCloseable {
     }
 
     private void journal(EventRecord record) throws Exception {
-        if (journal == null) return;
+        if (journal == null || journalExcludedEvents.contains(record.eventName())) return;
         EventRecord redacted = new EventRecord(record.id(), record.eventName(), redact(record.payload()),
                 redact(record.value()), record.accepted(), record.reason(), record.error(), record.occurredAt());
         Exception failure = null;

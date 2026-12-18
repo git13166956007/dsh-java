@@ -16,3 +16,4 @@ output/playwright/
 *.iml
 .DS_Store
 docker/mariadb/data/
+/uploads/
