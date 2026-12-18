@@ -1,0 +1,39 @@
+docs/runtime-reference.md
+  s_694d4270fbe560::t_2f5f5a8683724d 92
+  s_694d4270fbe560::t_63064ed12e9e82 1-4,17-33,36-91,93-136,141-167
+  s_694d4270fbe560::t_68d53f62eccf25 5-16,34-35,137-140
+docs/runtime-roadmap.md
+  s_694d4270fbe560::t_5b23868f7ac4f5 3-4,18-19,21,27,30,47
+  s_694d4270fbe560::t_07a8e766412cf6 23
+docs/chat-resume-without-event-stream.md
+  s_694d4270fbe560::t_2f5f5a8683724d 3,39
+  s_694d4270fbe560::t_403ee45823842f 16-38
+FUNCTIONAL_DEVELOPMENT_PLAN.md
+  s_694d4270fbe560::t_5b23868f7ac4f5 3-4,23-26,42,48,86,94
+  s_694d4270fbe560::t_07a8e766412cf6 21
+  s_694d4270fbe560::t_68657d14e41c0b 22,34,56
+docs/kernel-audit.md
+  s_694d4270fbe560::t_2f5f5a8683724d 1,3,5,7-13,15,17-22,24,26
+README.md
+  s_694d4270fbe560::t_5b23868f7ac4f5 93-95
+  s_694d4270fbe560::t_63064ed12e9e82 3,5,7-12,14,18-20,22,24,32,40,52,54,56,58-68,71,73-74,80,82,84,86,88,90-92,97,99
+docs/architecture.md
+  s_694d4270fbe560::t_403ee45823842f 7-18,34-46,48
+  s_694d4270fbe560::t_2f5f5a8683724d 1-6,21-33,50,52,54,56,58,60,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f6c1dcc2df8084fedde9fd6fac948c80a4d2c9ae",
+  "prompts": {},
+  "sessions": {
+    "s_694d4270fbe560": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f0e-7586-7f03-b97d-8bc371234bc9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "sherlock <sherlock09271207@gmail.com>"
+    }
+  }
+}
