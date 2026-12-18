@@ -1,6 +1,5 @@
 package io.github.git13166956007.aster.security;
 
-import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import tools.jackson.databind.ObjectMapper;
 import java.util.Arrays;
 import java.util.Set;
@@ -13,7 +12,6 @@ import io.github.git13166956007.aster.observability.TraceFilter;
 
 
 @Configuration
-@DependsOnDatabaseInitialization
 public class SecurityConfiguration {
     @Bean
     public ApiKeyStore apiKeyStore(

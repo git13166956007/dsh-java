@@ -5,14 +5,6 @@ spring:
     multipart:
       max-file-size: 10MB
       max-request-size: 11MB
-  flyway:
-    enabled: ${ASTER_FLYWAY_ENABLED:true}
-    url: ${spring.datasource.url:${ASTER_DB_URL:jdbc:mariadb://127.0.0.1:3307/aster}}
-    user: ${spring.datasource.username:${ASTER_DB_USER:aster}}
-    password: ${spring.datasource.password:${ASTER_DB_PASSWORD:aster-local-password}}
-    baseline-on-migrate: true
-    baseline-version: '1'
-    locations: classpath:db/migration
 
 server:
   port: ${SERVER_PORT:18080}

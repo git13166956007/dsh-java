@@ -1,6 +1,5 @@
 package io.github.git13166956007.aster.config;
 
-import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import io.github.git13166956007.aster.agent.AgentLoop;
@@ -125,7 +124,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@DependsOnDatabaseInitialization
 public class AsterRuntimeConfiguration {
     @Bean(destroyMethod = "close")
     public AsterRuntime asterRuntime(ToolRegistry toolRegistry, ModelRegistry modelRegistry,

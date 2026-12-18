@@ -1,5 +1,7 @@
 # Runtime Roadmap
 
+Updated 2026-12-18. This is a capability inventory and roadmap, not a production-readiness guarantee. See [kernel audit](kernel-audit.md) and [chat recovery](chat-resume-without-event-stream.md) for current limitations.
+
 ## Current State
 
 | Area | Current implementation | Missing for a usable runtime |
@@ -13,19 +15,19 @@
 | Plans | Persisted Plan/PlanStep state, approval, generated/manual dependencies, dependency-aware asynchronous execution, bounded parallelism, retries, cancellation API, durable parent-child run IDs and restart recovery that requeues interrupted steps | Richer dependency policies |
 | Context | Conversation IDs, persisted messages including assistant tool calls and tool results, conversation listing/rename/delete/search/fork/replay, configurable message/token budgets, newest-first truncation, rolling model-generated summaries, Provider tokenizer hooks, dynamic ContextProvider registration, priority/budget collection, failure isolation, and context inspection/compaction APIs | Exact provider tokenizer implementations |
 | Memory | MariaDB/in-memory explicit memories, namespace isolation, keyword retrieval, conversation-context injection and opt-in model-based extraction with validation/deduplication | User/workspace namespaces, forgetting/update rules and semantic retrieval |
-| Security | API-key and signed OIDC JWT authentication with configurable group-to-role mapping, login throttling, tenant/resource isolation, structured audit trail, tool execution audit, optional Docker command isolation with read-only workspace mounts, AWS Secrets Manager master-key hosting with rotation, legacy v1 decryption, inbound Host allowlist, role-to-tool authorization bindings with optional authenticated default-deny; anonymous admin fallback is disabled whenever a managed credential exists; profile permissions and tool approval are enforced inside AgentLoop; model keys and MCP credentials are encrypted at rest; sensitive MCP endpoint query parameters are separated from public metadata | Central authorization administration UI |
-| Operations | Health endpoint, durable Run IDs, parent-child run tree, persisted audit events, GitHub Actions CI for backend and frontend builds, Flyway versioned schema baseline, componentized memory console panel | Structured logs, metrics, timeout and failure replay |
+| Security | API-key and signed OIDC JWT authentication with configurable group-to-role mapping, login throttling, tenant context and selected tenant-scoped stores, structured audit trail, tool execution audit, optional Docker command isolation with read-only workspace mounts, AWS Secrets Manager master-key hosting with rotation, legacy v1 decryption, inbound Host allowlist, role-to-tool authorization bindings with optional authenticated default-deny; anonymous admin fallback is disabled whenever a managed credential exists; profile permissions and tool approval are enforced inside AgentLoop; model keys and MCP credentials are encrypted at rest; sensitive MCP endpoint query parameters are separated from public metadata | End-to-end tenant isolation verification and central authorization administration UI |
+| Operations | Health endpoint, durable Run IDs, parent-child run tree, persisted audit events, GitHub Actions CI for backend and frontend builds, MariaDB schema initialization, componentized memory console panel | Production monitoring, metric coverage, alerting, timeout and failure replay |
 
-## Delivery Order
+## Delivery Priorities
 
-1. **Persistence foundation**: MariaDB, Flyway migrations, conversation/message repository, and run IDs.
+1. **Persistence foundation**: MariaDB schema initialization, conversation/message repository, and run IDs.
 2. **Context service**: build the model input from persisted messages with a token/turn budget and compaction hook.
 3. **MCP manager**: synchronize remote tools into the same `ToolRegistry` boundary and expose connect/refresh/disconnect lifecycle controls. HTTP endpoint secrets are kept outside the persisted public endpoint and restored only for the connection request.
 4. **Tool management**: expose registry metadata and enable/disable state; add approval policies before destructive tools.
-5. **Memory service**: start with explicit durable memories and MariaDB full-text retrieval; add embeddings only when keyword retrieval is insufficient.
+5. **Memory service**: validate explicit durable memories and current keyword retrieval; evaluate embeddings when needed.
 6. **Agent orchestration**: persist Agent Profiles and run modes first, then add Plan/PlanStep state, approval and execution APIs.
 
-Active Agents can now call `delegate_to_subagent` when enabled execution profiles exist. The call is recorded as a normal tool event and creates a child Run when Run persistence is enabled; the parent and child depth budgets are enforced. If a child tool requires approval, the parent delegation pauses and approval resumes the child before continuing the parent. The Sub-agent API can also start an independent execution worker or a continuable session, stream persisted and live events, and cancel its in-process model call. Persisted async Sub-agent Runs and interrupted Plan steps are reattached after an application restart; request API Keys are intentionally excluded from recovery payloads.
+Active Agents can now call `delegate_to_subagent` when enabled execution profiles exist. The call is recorded as a normal tool event and creates a child Run when Run persistence is enabled; the parent and child depth budgets are enforced. If a child tool requires approval, the parent delegation pauses and approval resumes the child before continuing the parent. The Sub-agent API can also start an independent execution worker or a continuable session, stream persisted and live events, and cancel its in-process model call. Persisted async Sub-agent Runs and interrupted Plan steps have restart recovery paths; request API Keys are intentionally excluded from recovery payloads. Ordinary chat Runs are marked interrupted on process restart, and the current chat recovery path requires a single application instance.
 
 ## Database Development
 
@@ -42,6 +44,6 @@ docker compose up -d mariadb
 docker compose ps
 ```
 
-The development schema is initialized from `docker/mariadb/init/001_schema.sql` on the first empty data directory. Do not put model keys or other credentials in the SQL file.
+On the first empty data directory, Compose runs `docker/mariadb/init/001_schema.sql`; MariaDB Store classes also create tables and check some columns at application startup. There is no Flyway migration or automatic old-table rename. Do not put model keys or other credentials in the SQL file.
 
 The MCP management boundary is available at `GET/POST/PATCH/DELETE /api/v1/mcp/servers`, plus `POST /api/v1/mcp/servers/{id}/connect`, `/refresh`, and `/disconnect`. Connected tools are removed from the registry when a server disconnects or is deleted.

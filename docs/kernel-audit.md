@@ -1,81 +1,26 @@
-# Kernel Audit
+# 内核审计与边界
 
-## Verified In This Change
+更新日期：2026-12-18。本文依据当前工作区源码整理，列出已有实现和仍需验证的边界；类或接口存在并不代表生产验收通过。
 
-- Plugin JAR loading supports an optional `plugins.sha256` allowlist. When present, every JAR must be pinned and hash-matched before discovery.
-- Plugin JAR manifests can declare `ASTER-Plugin-Id`, `ASTER-Plugin-Version`, `ASTER-Plugin-Class`, dependency, and capability metadata. Manifest metadata is validated against the implementation, and the implementation is instantiated only during installation rather than discovery.
-- Runtime services can be resolved with `leaseService`, which increments the owning plugin's lease so quiescence covers active service usage.
-- Run event writes return whether the event was newly inserted. Idempotent retries do not notify SSE subscribers a second time.
-- Run lifecycle state changes and lifecycle events remain one atomic store operation in MariaDB.
-- MCP sensitive endpoint query parameters are removed from the public endpoint, encrypted at rest, restored after Registry recreation, and appended only while connecting.
-- MariaDB schema initialization and the checked-in bootstrap SQL contain the Run event key and MCP query-secret columns.
-- In-memory, MariaDB integration, full unit tests, formatting checks, and secret scanning pass.
+## 已有实现
 
-## Verified In This Change (2026-12-16)
+- **运行时与插件**：`AsterRuntime`、Scope、插件安装与卸载、服务租约、依赖与能力检查，以及插件 JAR 的可选哈希校验。
+- **事件**：类型化 `EventKey` / `EventSchema`、事件处理链和可选 Journal；模型文本增量排除在 Journal 之外。死信队列和事件校验相关能力以具体接入路径为准。
+- **Agent 与 Run**：模型和工具调用、审批、取消、Turn / Step / Attempt 记录、Run 展示项及断线重连。聊天内容的保存与恢复边界见[专项说明](chat-resume-without-event-stream.md)。
+- **认证与审计**：API Key、可选 OIDC、`Principal`、`TenantContext`、工具权限策略、主机名检查、加密凭据和审计相关实现。
+- **运行观测**：Trace 过滤器、结构化日志及 `/api/v1/metrics` 实现；具体指标覆盖和告警能力仍需验收。
+- **协作与计划**：计划、子 Agent、Team、任务板和消息接口已有实现。Team 状态当前保存在进程内。
+- **分布式基础组件**：代码中有租约、fencing token 和恢复协调器；当前应用装配未启用完整多节点恢复流程。
 
-- Tenant isolation applied to all persistent tables: `aster_session_event`, `aster_session_event_head`, `aster_memory`, `aster_tool_definition`, `aster_skill_state` plus MariaDB stores now filter by `tenant_id` on every CRUD operation.
-- `RuntimeServices` bridge bean enables dynamic service resolution from the runtime Scope for long-lived Spring beans.
-- `AgentState` state machine with formal transitions: `IDLE → MODEL_CALLING → TOOL_EXECUTING → WAITING_APPROVAL → COMPLETED/CANCELLED/FAILED`. Run steering via `AgentInbox` with `POST /api/v1/runs/{id}/steer` endpoint.
-- `ProjectionCheckpoint` table tracks last-projected sequence per conversation for incremental rebuild verification.
-- Search tools: `workspace_search_files` (glob) and `workspace_search_content` (text/regex with context lines).
-- Git tools: `workspace_git_status`, `workspace_git_diff`, `workspace_git_log` (read-only, workspace-scoped).
-- HTTP fetch tool: `web_fetch` with SSRF protection, configurable allow-private-endpoints.
+## 主要待验证事项
 
-## Verified In This Change (2026-12-16, continued)
+1. **租户与权限**：部分持久化路径按租户过滤，但不能由此推断所有 API、缓存、异步任务、Team 和事件订阅均已隔离。需以多租户端到端测试覆盖。
+2. **运行中服务替换**：`RuntimeServices` 已注册为桥接 Bean，但现有长生命周期组件仍可能持有构造时引用；替换与失败回滚需端到端验证。
+3. **单实例恢复**：当前普通聊天在进程重启后标记为中断，不应将租约类的存在视作多节点运行支持。需验证审批、并发及外部工具副作用。
+4. **会话投影**：消息从 SessionEvent 投影读取；`ProjectionCheckpoint` 类尚未接入完整重建流程。逻辑删除不会自动物理清理事件。
+5. **数据与网络安全**：MCP 凭据加密、KMS、出站地址检查等已有实现，但仍需针对部署环境验证密钥轮换、DNS 重绑定、数据脱敏及工具沙箱。
+6. **容量与保留**：展示块、会话事件和运行时 Journal 均会增长；需要明确大内容上限、敏感数据处理、保留期及清理策略。
 
-- OIDC authentication pipeline fixed: `SecurityContext.clear()` removed from `AuthenticationFilter.doFilter()` finally block, so `Principal` now survives through the entire request lifecycle. `SecurityContextFilter` (order 3) handles cleanup after request completion.
-- `AdminAuthorizationFilter` (order 2) gates POST/PATCH/DELETE management endpoints behind admin role, with `/chat`, `/chat/stream`, `/runs/{id}/approval` as public exceptions.
-- `TraceFilter` (order -1) initializes `TraceContext` per request. `StructuredLogger` emits JSON log lines with trace correlation. `RunMetrics` tracks runs, model calls, tool calls, and token counts; exposed at `GET /api/v1/metrics`.
-- Agent Team infrastructure: `TeamManager`, `TeamDefinition`, `TeamTaskBoard` (dependency-aware task claiming), `TeamMailbox` (member-to-member and broadcast messages). REST endpoints at `/api/v1/teams`.
-- Patch edit tool: `workspace_patch` applies structured add/delete/replace hunks with context matching in the active workspace.
-- Git tools: `workspace_git_status`, `workspace_git_diff` (staged/unstaged, optional file filter), `workspace_git_log` — all read-only, workspace-scoped.
-- HTTP fetch tool: `web_fetch` with SSRF protection (private IP blocking, configurable allowlist).
-- Search tools: `workspace_search_files` (glob) and `workspace_search_content` (text/regex with context lines).
-- Distributed execution: `RunLease` (time-bounded with fencing token), `DistributedRunStore` (CAS claim, renew, release, orphan detection), `RunRecoveryCoordinator` (periodic scan and automatic takeover of orphaned runs).
+## 最近验证
 
-## Verified In This Change (2026-12-16 — Kernel Completion)
-
-### Plugin full lifecycle
-- `PluginCapability`: capability-based dependency resolution with conflict detection and validation. Tracks provider→capability and dependents mappings.
-- `PluginDryRun`: zero-side-effect pre-install validation covering dependency satisfaction, version compatibility (semver ranges: ^ ~ >= <= > <), capability conflicts, reverse dependency impact warnings, and quiescence feasibility — all before touching runtime state.
-- `PluginVersion.satisfies()` supports `^1.2.3`, `~1.2.3`, `>=1.0`, `<=2.0`, `>1.0`, `<2.0`, and exact match.
-
-### Unified event contract
-- `EventSchema<T>`: typed schema with `owner` (validated pattern), `version` (≥1), and `validator` predicate. Every `EventKey<T>` now carries a schema for payload acceptance gating.
-- `DeadLetterQueue`: thread-safe bounded queue capturing rejected/failed events with eventName, payload, reason, and error metadata. Wired into `EventBus.waterfall()` — both exceptions and `EventRejectedException` are recorded.
-- `EventBus` exposes `setDeadLetterQueue()` and `deadLetterQueue()` for inspection and replay.
-
-### AgentLoop Turn/Step/Attempt model
-- `AgentTurn` with formal state machine: PENDING → MODEL_CALLING → TOOL_EXECUTING → COMPLETED/FAILED.
-- `TurnAttempt`: per-attempt tracking within a turn (modelId, token usage, success/fail).
-- `TurnStep`: per-tool-call tracking within a turn (toolCall, result, success/fail).
-- Turn history tracked per run in AgentLoop and exposed via `GET /api/v1/runs/{id}/turns`.
-- Each turn records attempts and steps; model responses and tool results feed into the tracking.
-
-### Completion assessment
-All of the P1 Kernel integrity items from the functional development plan are now addressed:
-- Runtime Plugin: capability negotiation, dry-run validation, dependency topology ✅
-- AgentLoop: formal Turn/Step/Attempt model with tracking ✅  
-- Event contract: schema/version/owner, dead-letter queue, replay foundation ✅
-
-## Remaining Kernel Boundaries
-
-### P0: SaaS isolation
-
-There is no authenticated principal or `TenantContext` yet. Conversation, Run, Memory, MCP, Tool, Model, Agent Profile, Plan, and Workspace records are not tenant-owned. This must be designed before exposing the API to multiple organizations.
-
-### P1: Live Runtime replacement
-
-`AgentLoop` resolves services from the active `Scope`, but `AsterController`, `McpClientManager`, `PlanExecutor`, and other Spring-managed long-lived components still hold constructor references. A runtime service-reference bridge or controlled component restart is required before replacing those services during live traffic.
-
-### P1: Distributed execution
-
-Run CAS prevents state overwrites, but there is no owner, lease, heartbeat, timeout takeover, or cross-instance execution lock. Restart recovery is safe for the current single-process execution model, not a multi-node scheduler.
-
-### P2: Event and session migration
-
-Session events and projections are durable, but the legacy message materialization table and compatibility APIs remain. Fork, summary, and search should eventually use pure event replay with projection rebuild checkpoints.
-
-### P2: Network and secret operations
-
-MCP endpoint syntax and private-address checks are present, but DNS rebinding protection, credential rotation/KMS integration, and structured security audit events remain.
+2026-12-18 在独立临时 MariaDB 中，移除 Flyway 后应用可从空库启动并初始化 27 张表；后端测试共 275 项通过、无跳过。该结果不代表多用户、多节点或生产故障恢复已经验收。
