@@ -1,0 +1,374 @@
+docs/chat-resume-without-event-stream.md
+  s_694d4270fbe560::t_7f7420a2d2c3ea 2,4,6,11,13,15,17,19,21
+  s_694d4270fbe560::t_842328cff8c6c2 3
+  s_694d4270fbe560::t_2893b5c6d81244 1,5,7-10,12,14,16,18,20,22-26
+src/main/java/io/github/git13166956007/dsh/run/RunSnapshotService.java
+  s_4d50487b84ff29::t_96954d28bdb670 1-7,9-26,29-30,32-43,57-58
+  s_694d4270fbe560::t_9ae70373c3e015 8,31,44-56
+  s_694d4270fbe560::t_5597da17de94ef 27-28
+src/main/java/io/github/git13166956007/dsh/web/AttachmentController.java
+  s_694d4270fbe560::t_eaa1a3451e575a 33,36,38,40,42-44
+  s_694d4270fbe560::t_564be1fd62cfe6 3-4,7-8,11,25,27,29,34-35,37,48-56
+src/main/java/io/github/git13166956007/dsh/run/RunEventData.java
+  s_694d4270fbe560::t_6835074de1a2b2 5-9,11
+src/main/java/io/github/git13166956007/dsh/run/InMemoryChatTurnStore.java
+  s_4d50487b84ff29::t_84b04da2edebc5 1-6,8-10,17-40
+  s_4d50487b84ff29::t_5f2cf12e00ef8b 7
+  s_694d4270fbe560::t_413ca7b6870a9c 11-16
+src/main/java/io/github/git13166956007/dsh/session/event/SessionEventCodec.java
+  s_694d4270fbe560::t_560537d8d86456 5,30-37,52,56-62
+  s_694d4270fbe560::t_cbc996d0b83651 63-64
+src/main/java/io/github/git13166956007/dsh/plan/PlanRegistry.java
+  s_694d4270fbe560::t_04ff4958d1aee5 80-108
+docker/mariadb/init/001_schema.sql
+  s_694d4270fbe560::t_b6d9d3ad3b9585 346-353,355,357,367-368
+  s_694d4270fbe560::t_7d293c3cde9f51 356,358-366
+  s_4d50487b84ff29::t_a82eef7ef3d9fd 345,369-381
+  s_694d4270fbe560::t_b622c4e5bed0e1 354
+src/test/java/io/github/git13166956007/dsh/run/RunContentBlockIntegrationTest.java
+  s_694d4270fbe560::t_ea651397047de2 54
+  s_694d4270fbe560::t_34a3d16b02e6b4 23-25
+  s_694d4270fbe560::t_d71472004c4ba2 5,39-51
+  s_694d4270fbe560::t_ceddd5e1340d97 1-4,6-22,26-27,29-31,35-38,52-53,55-64
+  s_694d4270fbe560::t_b622c4e5bed0e1 28,32-34
+src/test/java/io/github/git13166956007/dsh/plan/MariaDbPlanEditIntegrationTest.java
+  s_694d4270fbe560::t_2c25973405e861 1-35
+src/main/java/io/github/git13166956007/dsh/mcp/MariaDbMcpResourceSubscriptionStore.java
+  s_694d4270fbe560::t_adcd7975168ace 84-96,98,103-104
+frontend-react/tests/run-timing.test.mjs
+  s_694d4270fbe560::t_1bfb49e7516251 19,22-25,37-40
+src/main/java/io/github/git13166956007/dsh/run/RunSnapshot.java
+  s_4d50487b84ff29::t_96954d28bdb670 1-21
+src/main/java/io/github/git13166956007/dsh/agent/ChatMessage.java
+  s_694d4270fbe560::t_16eb6d7b90dddc 8,30-31,35-39,45-46,57-68
+  s_694d4270fbe560::t_8097f247dead0e 69
+frontend-react/src/views/ChatView.tsx
+  s_694d4270fbe560::t_036ab0d742cdda 35,676-678,683-684,688
+  s_694d4270fbe560::t_2acebe8e2b3deb 48
+  s_4d50487b84ff29::t_5ff00e36c17f19 527-552
+  s_694d4270fbe560::t_e2eb7ef72bcc71 65,776,873-880,901,962,968-972,1364-1366,1379,1461-1466
+  s_694d4270fbe560::t_7c5e2245245f7b 49,64,446-447,961,1430-1433,1469-1475,1503-1504
+  s_694d4270fbe560::t_f7a363b893866d 639-657
+  s_694d4270fbe560::t_5bd8d7483543f0 658,663-665,685
+  s_4d50487b84ff29::t_0547238e8097ff 938,1009-1010,1453-1458
+  s_694d4270fbe560::t_7b13410555681b 1101,1339
+  s_694d4270fbe560::t_20186b746ab4f9 36,516,521,523,590-596,621-628,638,666-675,679-682,686-687,689,890,958,1124-1125,1348-1349
+  s_694d4270fbe560::t_ce8c9a368ce33f 586-589
+  s_694d4270fbe560::t_2d2622de7ec12c 775
+  s_694d4270fbe560::t_c917f060e57d58 163,181,618
+  s_694d4270fbe560::t_fd1a8259675459 742
+  s_694d4270fbe560::t_4b99e1a202e640 891-892,1393-1394
+  s_694d4270fbe560::t_5dca400db35456 659-661
+  s_694d4270fbe560::t_d11fa39e8e699c 47,635-637,718
+  s_694d4270fbe560::t_e636fb9ba610b4 827-850
+  s_694d4270fbe560::t_c36a870b1bc3ce 177,187
+  s_694d4270fbe560::t_a0d3a1ee3fb57f 909
+  s_694d4270fbe560::t_3144708377ac04 148
+src/test/java/io/github/git13166956007/dsh/agent/AgentLoopTest.java
+  s_4d50487b84ff29::t_575e32d5e42584 1019
+  s_694d4270fbe560::t_d6da2b18d39b0f 628-665
+  s_4d50487b84ff29::t_138e153b9c298a 1024-1026
+  s_694d4270fbe560::t_b4581276dcd208 1030
+  s_694d4270fbe560::t_ae7417ac2f1c94 533,627,989,991,1035-1053
+  s_694d4270fbe560::t_a2a0a1947f6b7a 304,447,988,1023
+  s_694d4270fbe560::t_3d1d1eb38bb0fa 534-559
+  s_694d4270fbe560::t_7ea99297584b92 992-1018,1020-1022,1027-1028,1031-1034
+  s_694d4270fbe560::t_cfc4c46300c9cf 1029
+  s_694d4270fbe560::t_bcfa3a0b491284 1054-1097
+  s_694d4270fbe560::t_f01f2f57592aa6 990
+.github/workflows/ci.yml
+  s_694d4270fbe560::t_b4a8ff1eb9eeeb 50,57,63
+  s_ccb5e9cb9820a3::t_c74d5e3182c023 1-49,51-56,58-62,64
+frontend-react/src/components/ai-elements/prompt-input.tsx
+  s_694d4270fbe560::t_60b2bc97877438 498,520,755-756,765,782-783,792
+src/main/java/io/github/git13166956007/dsh/run/ChatTurnData.java
+  s_4d50487b84ff29::t_84b04da2edebc5 1-4,6-19
+  s_4d50487b84ff29::t_429f0dd7761ca0 5
+src/main/java/io/github/git13166956007/dsh/run/InMemoryRunStore.java
+  s_694d4270fbe560::t_f6aa58f4c44d36 28-31,33-34
+  s_694d4270fbe560::t_b6aa06ea665543 26-27,81-83
+  s_694d4270fbe560::t_e6a0828cf01895 32
+  s_694d4270fbe560::t_255c91826e7cb2 15,42,107,110-112,125-132,139-141,144
+  s_4d50487b84ff29::t_361a72ac6ad6b4 99,142-143,145-146
+  s_694d4270fbe560::t_cde0479f90b1e6 108-109,117-118,123,133-138
+  s_694d4270fbe560::t_b7a8384e51ad98 100-106
+  s_694d4270fbe560::t_5a7c172f81faed 43-47
+  s_694d4270fbe560::t_70e2de3d870c77 113-116,119-122,124
+frontend-react/src/views/MetricsView.tsx
+  s_694d4270fbe560::t_3b97e3ebab5127 1-10,13-14,16-27,29-38,40-41,45-48
+  s_694d4270fbe560::t_34a3d16b02e6b4 39
+  s_694d4270fbe560::t_653a76e5b9b951 42-43
+  s_694d4270fbe560::t_3c8c17cfd99d42 44
+frontend-react/src/views/ModelsView.tsx
+  s_694d4270fbe560::t_3c8c17cfd99d42 35-36,78,81-82,128-129,221-223
+src/main/java/io/github/git13166956007/dsh/model/MariaDbModelProfileStore.java
+  s_694d4270fbe560::t_64d3690098ab91 148
+src/test/java/io/github/git13166956007/dsh/run/MariaDbRunStoreIntegrationTest.java
+  s_694d4270fbe560::t_370694e4397afc 55-76,79-80,82-84,86-91,93-102
+  s_694d4270fbe560::t_2622952875d31a 16-17,20-41,43-53
+  s_694d4270fbe560::t_10e10e5177fc29 18-19
+  s_694d4270fbe560::t_d331f37d3b8add 133-134
+  s_694d4270fbe560::t_ea651397047de2 42,77-78,81,85,92
+  s_694d4270fbe560::t_a9d0f08364a992 54
+frontend-react/src/utils/tool-events.ts
+  s_694d4270fbe560::t_c36a870b1bc3ce 1-25
+src/test/java/io/github/git13166956007/dsh/agent/FailureMessageTest.java
+  s_694d4270fbe560::t_b61993927a0a76 1-15
+frontend-react/src/utils/restore-run-errors.ts
+  s_694d4270fbe560::t_fd1a8259675459 5,19
+  s_694d4270fbe560::t_d11fa39e8e699c 1-2,4,6-17,21-26
+  s_694d4270fbe560::t_40e1baae2855c7 3,18,20
+frontend-react/src/utils/agent-mode.ts
+  s_694d4270fbe560::t_7b4fb5e6604eb3 1-10
+src/main/java/io/github/git13166956007/dsh/run/RunEvent.java
+  s_694d4270fbe560::t_6835074de1a2b2 5-9,11
+src/main/java/io/github/git13166956007/dsh/attachment/ChatAttachment.java
+  s_694d4270fbe560::t_cc8aef1bb7e95a 1-6
+src/main/java/io/github/git13166956007/dsh/run/RunManager.java
+  s_694d4270fbe560::t_6835074de1a2b2 29,129,226
+  s_694d4270fbe560::t_cfc4c46300c9cf 21,34,36-37,123-124,160-164,186-189,205-207,209,289-290
+  s_694d4270fbe560::t_60e6a0e316681c 38,208,281-285,288
+  s_694d4270fbe560::t_a9d0f08364a992 232,297
+  s_694d4270fbe560::t_9e91b5d36c10e5 265-279
+  s_694d4270fbe560::t_5a7c172f81faed 56-59,62,65
+  s_694d4270fbe560::t_b0e96acc51d1aa 20,22-28,30-33,35,39-45,103,108-114,125-128,130-159,165-185,190-192,221-225,227-229,286-287,298
+  s_694d4270fbe560::t_913a28c112a925 115-122
+  s_694d4270fbe560::t_05d27befff4cfd 258,260,262
+  s_694d4270fbe560::t_689103b9b535db 261,263-264,280
+  s_694d4270fbe560::t_042286c1eacc5a 291,296
+  s_694d4270fbe560::t_5dca400db35456 51-54
+  s_694d4270fbe560::t_032b9f444d38f5 193,299
+src/test/java/io/github/git13166956007/dsh/run/RunSnapshotServiceTest.java
+  s_4d50487b84ff29::t_0407d3b5d15915 1-28
+src/main/java/io/github/git13166956007/dsh/run/ChatTurnStore.java
+  s_4d50487b84ff29::t_84b04da2edebc5 1-2,4-5,8-11
+  s_4d50487b84ff29::t_429f0dd7761ca0 3
+  s_694d4270fbe560::t_413ca7b6870a9c 6-7
+src/main/java/io/github/git13166956007/dsh/config/DshRuntimeConfiguration.java
+  s_694d4270fbe560::t_de5444c1c28559 142-143
+  s_694d4270fbe560::t_a9d0f08364a992 484
+  s_694d4270fbe560::t_5dca400db35456 482
+  s_4d50487b84ff29::t_96954d28bdb670 50,487-491,502,522
+  s_4d50487b84ff29::t_d35ed50b82c679 480-481,483,485-486
+  s_4d50487b84ff29::t_125b345230b293 49,51-52,495-501
+  s_694d4270fbe560::t_2b6bc462cca3b7 504-506,508,517-521
+  s_694d4270fbe560::t_33f2788def24ee 503,523
+src/main/java/io/github/git13166956007/dsh/run/ChatTurnManager.java
+  s_4d50487b84ff29::t_819d5b6315d5b1 51-57
+  s_4d50487b84ff29::t_84b04da2edebc5 1-13,18-50,58-68
+  s_694d4270fbe560::t_413ca7b6870a9c 14-17
+src/test/java/io/github/git13166956007/dsh/plan/PlanExecutorTest.java
+  s_4d50487b84ff29::t_f447ff87491c37 232-233,251
+  s_4d50487b84ff29::t_c4eab0eae7aed4 22
+frontend-react/tests/tool-events.test.mjs
+  s_694d4270fbe560::t_2acebe8e2b3deb 1-18
+src/test/java/io/github/git13166956007/dsh/run/SegmentedRunTextTest.java
+  s_694d4270fbe560::t_fe33459d0e14a4 1-30,32-49
+  s_694d4270fbe560::t_9258aad21ace5a 31
+src/test/java/io/github/git13166956007/dsh/event/EventBusTest.java
+  s_694d4270fbe560::t_de5444c1c28559 4,54-77
+  s_694d4270fbe560::t_d534ab208b0334 78-80
+src/main/java/io/github/git13166956007/dsh/run/MariaDbRunStore.java
+  s_694d4270fbe560::t_b7a8384e51ad98 258-261,263-272,274-294,296-299,470-473
+  s_694d4270fbe560::t_cbfacffdc78d62 300-302,336,346-355,357-366,483-489,492
+  s_694d4270fbe560::t_3bfc1ead0ce5c8 387,424,462-464,466,481
+  s_694d4270fbe560::t_6ff2772f3a646b 468-469,478-479
+  s_694d4270fbe560::t_34a3d16b02e6b4 57-58
+  s_694d4270fbe560::t_5a7c172f81faed 72-80,85,88
+  s_694d4270fbe560::t_5dca400db35456 66,237,253,388-423
+  s_4d50487b84ff29::t_3876886e9f9803 50-51,53,205-207,212,214-215,218-227,230-232,234-235,238,244,246,252,257,367
+  s_694d4270fbe560::t_8a756d13d759cc 44,48-49,55-56,216-217,233,236,241-243,247-251,273,368-382
+  s_694d4270fbe560::t_b622c4e5bed0e1 319,465,474-477
+  s_694d4270fbe560::t_a52422922a24c9 383-384
+  s_694d4270fbe560::t_f6aa58f4c44d36 45,54,62-64
+  s_694d4270fbe560::t_6835074de1a2b2 65,303-318,320-335,338-341
+  s_4d50487b84ff29::t_f4dd093bf8df05 255,385-386
+  s_694d4270fbe560::t_be04c4d55db7fb 229,445,456,509-519
+  s_694d4270fbe560::t_c939788e3e0fb4 59,190-198,203-204,208-211,228,239,254
+  s_694d4270fbe560::t_eb1b447cccf55d 256
+src/main/java/io/github/git13166956007/dsh/agent/FailureMessage.java
+  s_694d4270fbe560::t_b61993927a0a76 1-17
+src/test/java/io/github/git13166956007/dsh/run/ChatTurnManagerTest.java
+  s_4d50487b84ff29::t_0407d3b5d15915 1-37
+src/main/java/io/github/git13166956007/dsh/web/DshController.java
+  s_4d50487b84ff29::t_2a10c7fcae95a9 1487-1489,1531-1533
+  s_694d4270fbe560::t_db29714b3776fe 1593-1594,1596-1599
+  s_694d4270fbe560::t_789aae46a08ed9 1543,1595
+  s_4d50487b84ff29::t_7f0317e70dd96c 51,132,144,177
+  s_694d4270fbe560::t_04ff4958d1aee5 1320-1334,1898-1899
+  s_694d4270fbe560::t_2d2622de7ec12c 926-932,938,1937
+  s_694d4270fbe560::t_faeb6da2a9812a 1641
+  s_694d4270fbe560::t_097437be68d860 134,148,179,942,1458,1465,1468,1486,1506,1513,1523,1530,1552,1645-1646,1649,1654,1693-1694,1803-1812,1938
+  s_694d4270fbe560::t_f7a363b893866d 1079,1081,1084,1087-1090,1109,1115-1118
+  s_694d4270fbe560::t_afb6bd77e07eee 1540,1547-1548,1605-1606
+  s_694d4270fbe560::t_d171af5d927301 1096-1098,1485
+  s_4d50487b84ff29::t_c30290ab6f8d54 1516-1518,1655-1659,1661-1663,1665-1676,1681-1682,1685-1692,1695-1701,1703-1707
+  s_4d50487b84ff29::t_6d32c6c855dc01 1470-1473,1542,1579-1582
+  s_694d4270fbe560::t_6e133731ba172a 1460,1515,1529
+  s_694d4270fbe560::t_f002d4a9be7539 1072,1128,1708-1709,1712
+  s_694d4270fbe560::t_f5640b151a1975 1455,1459,1469,1481-1484,1525-1528,1660,1664,1710-1711,1713
+  s_4d50487b84ff29::t_8fca16ea8027ef 1507,1514
+  s_694d4270fbe560::t_c4b5d3194122a5 1677-1680
+  s_694d4270fbe560::t_e2d4f3e21cc0e1 1082-1083,1085,1101-1103,1107,1110-1114,1119-1120,1122,1126-1127
+  s_694d4270fbe560::t_89b9034c5661df 99-104,1104-1106,1108
+  s_4d50487b84ff29::t_91f23379d5a617 52-53,133,145-146,178,1062-1071
+  s_694d4270fbe560::t_1ac68efd47c7ba 1086,1091-1095,1099-1100
+  s_694d4270fbe560::t_b61993927a0a76 1602-1603
+  s_694d4270fbe560::t_080c88191ef355 1600-1601
+  s_694d4270fbe560::t_5f04bcbcb2ed18 1073,1129,1900
+frontend-react/src/utils/run-timing.ts
+  s_694d4270fbe560::t_fd1a8259675459 23
+  s_694d4270fbe560::t_189514d96ce74d 21-22,24,26-28,32
+frontend-react/src/utils/api.ts
+  s_694d4270fbe560::t_60b2bc97877438 58,377-379
+  s_694d4270fbe560::t_5dca400db35456 488
+  s_694d4270fbe560::t_236c5b87e7f0fc 8-9
+  s_694d4270fbe560::t_2d2622de7ec12c 48
+  s_694d4270fbe560::t_89b9034c5661df 243,273-283,285,288-289,311
+  s_694d4270fbe560::t_d11fa39e8e699c 158
+  s_694d4270fbe560::t_f7a363b893866d 465,477-481
+  s_694d4270fbe560::t_8aac61fdba49e9 165-166,205-208,497-499
+  s_694d4270fbe560::t_b20828d4befe08 3-6,272,284,286-287,290-291,334-335,340-344,355-356,361-365,453
+  s_694d4270fbe560::t_9ebcdf14ef0813 83-84,87-89,391,500
+  s_694d4270fbe560::t_036ab0d742cdda 7,10-11,225,228-230,247,308,315
+  s_4d50487b84ff29::t_748a56c1fc6b21 183-199,459
+  s_694d4270fbe560::t_08721087545390 177
+frontend-react/src/views/RunsView.tsx
+  s_694d4270fbe560::t_96437a321496d0 83,85-86
+  s_694d4270fbe560::t_e33faf1b84437c 1-3,5-7,10-12,14,16,21-28,30-33,35-44,47-50,52-54,57-67,69-73,75-81,91-94
+  s_694d4270fbe560::t_3b97e3ebab5127 56,95
+  s_694d4270fbe560::t_37847bbca265cc 74,82
+  s_694d4270fbe560::t_288f916c9e56ac 8,13,15,84,87-90
+  s_694d4270fbe560::t_1b4ebfa50b178e 9
+frontend-react/src/components/RunPresentation.tsx
+  s_694d4270fbe560::t_e33faf1b84437c 1-28
+src/main/java/io/github/git13166956007/dsh/plan/PlanStore.java
+  s_694d4270fbe560::t_04ff4958d1aee5 14-18
+src/main/java/io/github/git13166956007/dsh/plan/MariaDbPlanStore.java
+  s_694d4270fbe560::t_04ff4958d1aee5 106-132
+  s_694d4270fbe560::t_1fecaaa9745b98 105
+src/main/java/io/github/git13166956007/dsh/event/EventBus.java
+  s_694d4270fbe560::t_de5444c1c28559 28,39-44,206
+frontend-react/src/views/PlansView.tsx
+  s_694d4270fbe560::t_a51cf2f6b9f0f1 1-5,8-10,14-20,22,24-57
+  s_694d4270fbe560::t_51092dca7e8b32 21
+frontend-react/src/components/ai-elements/message.tsx
+  s_4d50487b84ff29::t_0547238e8097ff 327,334-336,342-343
+src/test/java/io/github/git13166956007/dsh/run/RunLiveTextTest.java
+  s_694d4270fbe560::t_5af28cad2d297d 1-44
+src/test/java/io/github/git13166956007/dsh/plan/PlanRegistryTest.java
+  s_694d4270fbe560::t_12d1c7f55362f9 13-31
+  s_694d4270fbe560::t_323c0a35a608ec 12
+frontend-react/src/components/ChatComposer.tsx
+  s_694d4270fbe560::t_07e9f0bd566ce6 38,72-73,112-134,185-186,276,278,307,322,431,494
+  s_694d4270fbe560::t_60b2bc97877438 203-205,285,386,400,408,425-428,452-453,506
+  s_694d4270fbe560::t_7c5e2245245f7b 277
+  s_694d4270fbe560::t_a8b07571e0ee3c 495
+src/main/java/io/github/git13166956007/dsh/provider/openai/OpenAiCompatibleChatModel.java
+  s_694d4270fbe560::t_95b28632b1373c 325-334
+src/main/resources/application.yml
+  s_694d4270fbe560::t_2b6bc462cca3b7 4-7
+src/main/java/io/github/git13166956007/dsh/agent/AgentRunContext.java
+  s_694d4270fbe560::t_5a7c172f81faed 12,20-22,47-49
+  s_694d4270fbe560::t_16eb6d7b90dddc 13-19,29,46,50-54
+.gitignore
+  s_694d4270fbe560::t_b4a8ff1eb9eeeb 19
+README.md
+  s_694d4270fbe560::t_139df19196daa8 153
+  s_694d4270fbe560::t_7d293c3cde9f51 151
+  s_694d4270fbe560::t_842328cff8c6c2 149
+  s_694d4270fbe560::t_abce77cbe5b5f4 150
+  s_694d4270fbe560::t_182c444996d8f5 152
+src/main/java/io/github/git13166956007/dsh/attachment/AttachmentService.java
+  s_694d4270fbe560::t_cc8aef1bb7e95a 1-128
+frontend-react/tests/restore-run-errors.test.mjs
+  s_694d4270fbe560::t_2bd64ba46b4b3a 1-8,11-23,25-27
+  s_694d4270fbe560::t_a379aab8396fa9 28-34
+  s_694d4270fbe560::t_139df19196daa8 9-10,24
+src/main/java/io/github/git13166956007/dsh/model/ModelRouter.java
+  s_694d4270fbe560::t_95b28632b1373c 22,26,68-69,71,102,118,121,126,145-164
+  s_694d4270fbe560::t_d117b90c9f0056 165-166
+frontend-react/tests/agent-mode.test.mjs
+  s_694d4270fbe560::t_ef3f5c59b2e4fe 1-11
+src/test/java/io/github/git13166956007/dsh/run/RunManagerTest.java
+  s_694d4270fbe560::t_d331f37d3b8add 82,89-90,92-93,95,100,105
+  s_4d50487b84ff29::t_16625a4e3323ab 81,83-86,91,94,96-99,101-104,106-109
+  s_694d4270fbe560::t_2a0c35c78cc037 87-88
+  s_4d50487b84ff29::t_8bc8e15b9b219f 110-111
+src/main/java/io/github/git13166956007/dsh/run/MariaDbChatTurnStore.java
+  s_4d50487b84ff29::t_84b04da2edebc5 1-11,13-16,18-24,42-125
+  s_4d50487b84ff29::t_5f2cf12e00ef8b 12,17
+  s_694d4270fbe560::t_413ca7b6870a9c 25-41
+src/main/java/io/github/git13166956007/dsh/agent/AgentLoop.java
+  s_694d4270fbe560::t_ae6105fee44806 1589,1591-1596,1600-1602,1611-1613,1617,1621,1624-1629,1646-1651,1656-1657,1659-1662
+  s_694d4270fbe560::t_f158db21039b32 1616,1620,1654
+  s_694d4270fbe560::t_c904d7424f2dfe 494,1640,1642-1643
+  s_694d4270fbe560::t_afb6bd77e07eee 1829-1830,1833-1834,1836-1837,1842-1844
+  s_694d4270fbe560::t_5a7c172f81faed 1270
+  s_694d4270fbe560::t_560537d8d86456 1477-1478,1484-1485
+  s_694d4270fbe560::t_02cc62e177fcca 335,681,787-788,873,906,979,1006-1007,1339-1354
+  s_694d4270fbe560::t_4cf76b3d759db7 1605,1655,1658,1663
+  s_694d4270fbe560::t_b61993927a0a76 1301
+  s_694d4270fbe560::t_4852b4c47db612 1603-1604,1631-1639,1641
+  s_694d4270fbe560::t_7d293c3cde9f51 628,930
+  s_694d4270fbe560::t_16eb6d7b90dddc 264,601
+  s_4d50487b84ff29::t_b9cda3db5e1da2 480,483,486,490-493,495-497
+  s_4d50487b84ff29::t_33a2988535088b 1282,1355,1590,1597-1599,1606-1610,1614-1615,1618-1619,1622-1623,1630,1644-1645,1652-1653,1664-1666
+  s_694d4270fbe560::t_d32a45cec49db2 290,341,634,688,798,913,935,987,1275-1281
+  s_694d4270fbe560::t_231f8940c6a3ce 56-57,730-741,743,755
+  s_694d4270fbe560::t_b0541f27301918 307,651,948
+  s_694d4270fbe560::t_a6df7e479ed3b9 1283,1356
+src/main/java/io/github/git13166956007/dsh/run/SegmentedRunText.java
+  s_694d4270fbe560::t_ded742e394b06e 1-70
+src/test/java/io/github/git13166956007/dsh/bootstrap/DshJavaApplicationTests.java
+  s_694d4270fbe560::t_842328cff8c6c2 4-5,7-15,19-20,24-52
+  s_694d4270fbe560::t_aafe90f3bb44fc 53
+src/test/java/io/github/git13166956007/dsh/attachment/AttachmentServiceTest.java
+  s_694d4270fbe560::t_769f002306be9e 1-52
+src/main/java/io/github/git13166956007/dsh/context/ContextManager.java
+  s_694d4270fbe560::t_413ca7b6870a9c 133-160
+  s_694d4270fbe560::t_faeb6da2a9812a 260-271
+src/main/java/io/github/git13166956007/dsh/run/RunStore.java
+  s_694d4270fbe560::t_b7a8384e51ad98 38-42
+  s_694d4270fbe560::t_5a7c172f81faed 12-13
+  s_694d4270fbe560::t_255c91826e7cb2 43-52
+  s_694d4270fbe560::t_5dca400db35456 53-55
+  s_694d4270fbe560::t_a9d0f08364a992 56
+  s_4d50487b84ff29::t_f4dd093bf8df05 59
+  s_4d50487b84ff29::t_361a72ac6ad6b4 37,57-58
+src/main/java/io/github/git13166956007/dsh/plan/InMemoryPlanStore.java
+  s_694d4270fbe560::t_04ff4958d1aee5 44-51
+  s_694d4270fbe560::t_bf39090f80d9a5 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "91e98449b268f75261c7bb90d55beb25699be4d3",
+  "prompts": {},
+  "sessions": {
+    "s_4d50487b84ff29": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca6-8dc0-7200-bc1a-7673a74865d2",
+        "model": "deepseek-flash"
+      },
+      "human_author": "sherlock <sherlock09271207@gmail.com>"
+    },
+    "s_694d4270fbe560": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f0e-7586-7f03-b97d-8bc371234bc9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "sherlock <sherlock09271207@gmail.com>"
+    },
+    "s_ccb5e9cb9820a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0d258-8265-78d0-aaa1-1730c3927258",
+        "model": "GLM-5.3-Flash"
+      },
+      "human_author": "sherlock <sherlock09271207@gmail.com>"
+    }
+  }
+}
